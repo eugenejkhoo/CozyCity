@@ -34,6 +34,14 @@ Tests:
 npm test
 ```
 
+## Publish it (GitHub Pages)
+
+`.github/workflows/pages.yml` tests, builds and publishes the site on every
+push to `main`. One-time setup in the GitHub repository: **Settings → Pages →
+Build and deployment → Source: GitHub Actions**. The site appears at
+`https://<user>.github.io/<repo>/` (the workflow sets the base path from the
+repository's name).
+
 ## Using it
 
 | Control | What it does |

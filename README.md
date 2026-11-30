@@ -8,6 +8,8 @@ softly.
 
 Everyone you see is simulated. Nothing is tracked or recorded.
 
+**Live: https://eugenejkhoo.github.io/CozyCity/**
+
 ## Run it
 
 Requires Node 22.13 or newer.

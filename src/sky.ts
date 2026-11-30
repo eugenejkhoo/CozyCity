@@ -41,6 +41,3 @@ export function phaseOf(dark: number): Phase {
   if (dark < 0.85) return 'dusk';
   return 'night';
 }
-
-/** Altitudes used when the person picks a fixed time of day instead of live. */
-export const FIXED_ALTITUDE: Record<'morning' | 'sunset' | 'night', number> = { morning: 35, sunset: 1, night: -20 };

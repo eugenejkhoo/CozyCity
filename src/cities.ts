@@ -13,6 +13,8 @@ export interface City {
 /** Walkable, characterful neighbourhoods, framed close enough to see people. */
 export const CITIES: City[] = [
   { id: 'singapore', name: 'Singapore', area: 'Tanjong Pagar', lng: 103.8439, lat: 1.2795, zoom: 17, pitch: 50, bearing: -20 },
+  { id: 'clarke-quay', name: 'Clarke Quay', area: 'Singapore River', lng: 103.8465, lat: 1.2899, zoom: 17, pitch: 50, bearing: 20 },
+  { id: 'singapore-zoo', name: 'Singapore Zoo', area: 'Mandai', lng: 103.7930, lat: 1.4043, zoom: 16.6, pitch: 50, bearing: 0 },
   { id: 'tokyo', name: 'Tokyo', area: 'Shibuya', lng: 139.7006, lat: 35.6595, zoom: 17, pitch: 50, bearing: 30 },
   { id: 'kyoto', name: 'Kyoto', area: 'Gion', lng: 135.7765, lat: 35.0036, zoom: 17, pitch: 50, bearing: 0 },
   { id: 'paris', name: 'Paris', area: 'Le Marais', lng: 2.3601, lat: 48.8573, zoom: 17, pitch: 50, bearing: -15 },

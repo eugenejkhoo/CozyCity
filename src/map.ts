@@ -51,9 +51,12 @@ const ROLES: Record<string, [Role, string][]> = {
 /** Clutter that doesn't belong in a cozy view. */
 const HIDDEN = /^(boundary|highway-shield|road_shield|landcover_(ice|glacier))/;
 const BUILDINGS_3D_FROM = 14.5;
-/** Toy-town scale: buildings at 45% of real height, capped, so streets stay visible. */
-const HEIGHT = ['*', ['min', ['coalesce', ['get', 'render_height'], 6], 70], 0.45] as ExpressionSpecification;
-const BASE = ['*', ['min', ['coalesce', ['get', 'render_min_height'], 0], 70], 0.45] as ExpressionSpecification;
+/**
+ * Toy-town scale: buildings at 55% of real height, capped so streets stay visible, and at
+ * least 6 m so even little shophouses stand taller than the (toy-sized) people and cars.
+ */
+const HEIGHT = ['max', 6, ['*', ['min', ['coalesce', ['get', 'render_height'], 6], 70], 0.55]] as ExpressionSpecification;
+const BASE = ['*', ['min', ['coalesce', ['get', 'render_min_height'], 0], 70], 0.55] as ExpressionSpecification;
 /** A stable per-building pick among the pastel colours. */
 const PICK = ['%', ['+', ['to-number', ['id']], ['round', ['*', ['coalesce', ['get', 'render_height'], 6], 3]]], BUILDING_COLOURS.length] as ExpressionSpecification;
 
@@ -80,8 +83,34 @@ export function createMap(container: HTMLElement, at: { lng: number; lat: number
   return map;
 }
 
+/** After dark, buildings switch to these: their night colour with a grid of windows, some lit. */
+const NIGHT_WINDOWS = 0.62;
+
+function addWindowPatterns(map: maplibregl.Map): void {
+  BUILDING_COLOURS.forEach(([, , night], i) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = night;
+    ctx.fillRect(0, 0, 32, 32);
+    // A different, fixed scatter of lit windows per pattern.
+    let seed = 7 + i * 13;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // Small windows, about a third lit, unlit ones close to the wall: walls twinkle, roofs stay calm.
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const lit = rand() < 0.35;
+        ctx.fillStyle = lit ? (rand() < 0.5 ? '#ffd98a' : '#ffe9b8') : 'rgba(20, 18, 50, 0.35)';
+        ctx.fillRect(4 + col * 10, 4 + row * 10, 4, 5);
+      }
+    }
+    map.addImage(`windows-${i}`, ctx.getImageData(0, 0, 32, 32));
+  });
+}
+
 /** One-time changes once the style has loaded: hide clutter, add 3D buildings. */
 export function prepareStyle(map: maplibregl.Map): void {
+  addWindowPatterns(map);
   for (const layer of map.getStyle().layers) {
     if (HIDDEN.test(layer.id)) map.setLayoutProperty(layer.id, 'visibility', 'none');
   }
@@ -117,9 +146,15 @@ export function applyPalette(map: maplibregl.Map, dark: number): void {
     // Property names come from our own ROLES table above.
     for (const [role, prop] of roles) map.setPaintProperty(id, prop as Parameters<typeof map.setPaintProperty>[1], colourAt(role, dark));
   }
-  // Each building keeps its own pastel; at night the last colour reads as lit windows.
+  // Each building keeps its own pastel by day; after dark it shows lit windows.
   const choices = BUILDING_COLOURS.flatMap((_, i) => [i, buildingColourAt(i, dark)]);
   map.setPaintProperty('building-3d', 'fill-extrusion-color', ['match', PICK, ...choices, colourAt('building', dark)] as unknown as ExpressionSpecification);
+  const windows = BUILDING_COLOURS.flatMap((_, i) => [i, `windows-${i}`]);
+  map.setPaintProperty(
+    'building-3d',
+    'fill-extrusion-pattern',
+    dark >= NIGHT_WINDOWS ? (['match', PICK, ...windows, 'windows-0'] as unknown as ExpressionSpecification) : undefined,
+  );
   for (const layer of map.getStyle().layers) {
     if (layer.type !== 'symbol' || HIDDEN.test(layer.id)) continue;
     map.setPaintProperty(layer.id, 'text-color', colourAt('label', dark));

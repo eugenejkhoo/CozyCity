@@ -134,8 +134,9 @@ export function seeded(seed = 1): () => number {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
-export function spawn(g: RoadGraph, kind: Kind, colours: string[], rand: () => number): Agent | null {
-  const edge = g.randomEdge(kind, rand);
+/** A new agent on a random edge, or on `at` when given (e.g. a road near somewhere busy). */
+export function spawn(g: RoadGraph, kind: Kind, colours: string[], rand: () => number, at?: number): Agent | null {
+  const edge = at ?? g.randomEdge(kind, rand);
   if (edge === null) return null;
   const e = g.edges[edge];
   return {

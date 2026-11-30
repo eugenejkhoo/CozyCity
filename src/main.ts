@@ -2,11 +2,14 @@ import './style.css';
 import { CHANNEL_LABELS, Soundscape, type Channel } from './audio.ts';
 import { CITIES, type City } from './cities.ts';
 import { applyPalette, createMap, prepareStyle } from './map.ts';
-import { darkness, FIXED_ALTITUDE, sunAltitude } from './sky.ts';
+import type { Moment } from './life/schedule.ts';
+import { darkness, sunAltitude } from './sky.ts';
 import { FALLBACK, fetchWeather, PRESET_WEATHER, type Weather } from './weather.ts';
 import { World } from './world.ts';
 
-type TimeMode = 'live' | keyof typeof FIXED_ALTITUDE;
+/** 'live' follows the real clock where you're looking; a number is a chosen local hour (0–24). */
+type TimeMode = 'live' | number;
+const QUICK_TIMES: [string, number][] = [['Morning', 9], ['Noon', 13], ['Sunset', 19], ['Night', 23]];
 type WeatherMode = 'live' | keyof typeof PRESET_WEATHER;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,7 +32,8 @@ const save = () => {
 };
 
 let city: City = CITIES.find((c) => c.id === saved.city) ?? CITIES[0];
-let timeMode: TimeMode = saved.time ?? 'live';
+// Older saves used names; anything that isn't a number becomes live.
+let timeMode: TimeMode = typeof saved.time === 'number' ? saved.time : 'live';
 let weatherMode: WeatherMode = saved.weather ?? 'live';
 let drift = saved.drift ?? false;
 let live: Weather = FALLBACK;
@@ -41,11 +45,15 @@ let dark = -1;
 const map = createMap($('map'), city);
 const world = new World(map, $<HTMLCanvasElement>('sim'));
 const sound = new Soundscape();
+// Development only: poke at the world from the browser console or tests.
+if (import.meta.env.DEV) Object.assign(window, { __cozy: { map, world } });
 
 // MapLibre's isStyleLoaded() stays false while tiles load, so track readiness ourselves.
 let styleReady = false;
 map.on('load', () => {
   prepareStyle(map);
+  // Life goes in the 3D pass right after the buildings, under the labels.
+  world.attach(map.getStyle().layers.find((l) => l.type === 'symbol')?.id);
   styleReady = true;
   updateSky(true);
 });
@@ -64,9 +72,31 @@ function currentWeather(): Weather {
   return weatherMode === 'live' ? live : { ...live, ...PRESET_WEATHER[weatherMode] };
 }
 
+/** The place's local clock (as a Date whose UTC fields read as local time). */
+function localNow(): Date {
+  return new Date(Date.now() + currentWeather().utcOffset * 1000);
+}
+
+/** The moment being shown: local hour and weekday, live or chosen. */
+function moment(): Moment {
+  const local = localNow();
+  const hour = timeMode === 'live' ? local.getUTCHours() + local.getUTCMinutes() / 60 : timeMode;
+  const w = currentWeather();
+  const wet = ['rain', 'drizzle', 'storm', 'snow'].includes(w.mood) ? w.intensity : 0;
+  return { hour, weekday: local.getUTCDay(), wet };
+}
+
+/** The real instant for the moment shown (for the sun's position). */
+function instant(): Date {
+  if (timeMode === 'live') return new Date();
+  const local = localNow();
+  const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  return new Date(midnight + timeMode * 3600_000 - currentWeather().utcOffset * 1000);
+}
+
 function updateSky(force = false): void {
   const c = map.getCenter();
-  const alt = timeMode === 'live' ? sunAltitude(new Date(), c.lat, c.lng) : FIXED_ALTITUDE[timeMode];
+  const alt = sunAltitude(instant(), c.lat, c.lng);
   const d = Math.round(darkness(alt) * 100) / 100;
   if (!force && Math.abs(d - dark) < 0.01) return;
   dark = d;
@@ -82,7 +112,9 @@ async function refreshWeather(): Promise<void> {
   try {
     live = await fetchWeather(c.lat, c.lng);
   } catch {
-    live = { ...FALLBACK, text: 'Weather unavailable', utcOffset: -new Date().getTimezoneOffset() * 60 };
+    // Without the weather service we don't know the time zone: use solar time from longitude,
+    // which keeps day and night right for the place (the clock may be off by up to an hour).
+    live = { ...FALLBACK, text: 'Weather unavailable', utcOffset: Math.round((c.lng / 15) * 4) * 900 };
   }
   renderInfo();
 }
@@ -93,12 +125,16 @@ function updatePlaceName(): void {
   $('place').textContent = near.d < 0.3 ? near.x.name : 'Somewhere new';
 }
 
+function clockText(hour: number): string {
+  const h = Math.floor(hour) % 24;
+  const m = String(Math.round((hour - Math.floor(hour)) * 60) % 60).padStart(2, '0');
+  return `${((h + 11) % 12) + 1}:${m} ${h < 12 ? 'am' : 'pm'}`;
+}
+
 function renderInfo(): void {
   const w = currentWeather();
-  const local = new Date(Date.now() + w.utcOffset * 1000);
-  const h = local.getUTCHours();
-  const m = String(local.getUTCMinutes()).padStart(2, '0');
-  $('clock').textContent = `${((h + 11) % 12) + 1}:${m} ${h < 12 ? 'am' : 'pm'}${timeMode === 'live' ? '' : ` · showing ${timeMode}`}`;
+  const shown = timeMode === 'live' ? localNow().getUTCHours() + localNow().getUTCMinutes() / 60 : timeMode;
+  $('clock').textContent = `${clockText(shown)}${timeMode === 'live' ? '' : ' (chosen)'}`;
   const temp = w.temperature === null ? '' : ` · ${Math.round(w.temperature)}°`;
   $('sky').textContent = `${w.text}${temp}${weatherMode === 'live' ? '' : ' (chosen)'}`;
 }
@@ -121,7 +157,7 @@ function frame(now: number): void {
   const w = currentWeather();
   const precipitation = w.mood === 'snow' ? 'snow' : ['rain', 'drizzle', 'storm'].includes(w.mood) ? 'rain' : 'none';
   if (drift && !map.isMoving()) map.setBearing(map.getBearing() + dt * 1.2);
-  world.frame(dt, { dark: Math.max(0, dark), precipitation, intensity: w.intensity });
+  world.frame(dt, { dark: Math.max(0, dark), precipitation, intensity: w.intensity, moment: moment() });
 
   if (now - lastSlow > 1000) {
     lastSlow = now;
@@ -165,9 +201,12 @@ function renderPanel(name: string): void {
       .map((m) => chip(m === 'live' ? `Live: ${live.text}` : m[0].toUpperCase() + m.slice(1), m === weatherMode, `data-weather="${m}"`))
       .join('')}</div><p class="note">Live weather from Open-Meteo for wherever the map is centred.</p>`;
   } else if (name === 'time') {
-    pop.innerHTML = `<h2>Time of day</h2><div class="chips">${(['live', 'morning', 'sunset', 'night'] as TimeMode[])
-      .map((m) => chip(m === 'live' ? 'Live' : m[0].toUpperCase() + m.slice(1), m === timeMode, `data-time="${m}"`))
-      .join('')}</div><p class="note">Live follows the sun over the place you're looking at.</p>`;
+    const hour = timeMode === 'live' ? moment().hour : timeMode;
+    pop.innerHTML = `<h2>Time of day</h2>
+      <div class="chips">${chip('Live', timeMode === 'live', 'data-time="live"')}${QUICK_TIMES.map(([label, h]) => chip(label, timeMode === h, `data-time="${h}"`)).join('')}</div>
+      <label class="slider"><span id="time-out">${clockText(hour)}</span>
+        <input type="range" id="time" min="0" max="23.75" step="0.25" value="${hour}" aria-label="Time of day"></label>
+      <p class="note">Light, crowds and traffic follow the time: the zoo empties at closing, bars fill after dark. Live uses the real local time where you're looking.</p>`;
   } else if (name === 'sound') {
     const on = sound.running;
     pop.innerHTML = `<h2>Sound</h2>
@@ -208,7 +247,7 @@ pop.addEventListener('click', async (e) => {
   } else if (t.dataset.weather) {
     weatherMode = t.dataset.weather as WeatherMode;
   } else if (t.dataset.time) {
-    timeMode = t.dataset.time as TimeMode;
+    timeMode = t.dataset.time === 'live' ? 'live' : Number(t.dataset.time);
     updateSky(true);
   } else if (t.dataset.sound) {
     if (sound.running) await sound.pause();
@@ -221,6 +260,15 @@ pop.addEventListener('click', async (e) => {
 
 pop.addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;
+  if (t.id === 'time') {
+    timeMode = Number(t.value);
+    $('time-out').textContent = clockText(timeMode);
+    pop.querySelectorAll('[data-time]').forEach((c) => c.setAttribute('aria-pressed', String(c.getAttribute('data-time') === String(timeMode))));
+    updateSky(true);
+    renderInfo();
+    save();
+    return;
+  }
   if (t.dataset.channel) sound.setLevel(t.dataset.channel as Channel, Number(t.value));
 });
 

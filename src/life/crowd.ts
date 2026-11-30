@@ -1,15 +1,28 @@
 /**
  * The townsfolk. Each person heads for a place that's busy right now, does
  * something there that fits the place (dance outside a club, sit in a park,
- * browse outside a shop), then moves on or goes home. How many people go
- * where follows the places' typical hours (schedule.ts).
+ * browse outside a shop, spread a towel on the beach, join the evening
+ * square dancing), then moves on or goes home. How many people go where
+ * follows the places' typical hours (schedule.ts).
+ *
+ * Some come in pairs (friends, or a parent with a child), some kids carry
+ * balloons, and some people walk their dogs.
  */
 import { metres, type Edge, type RoadGraph } from '../sim.ts';
 import { offset } from './ambient.ts';
-import { edgeBetween, NodeIndex, pavementOffset, route, walkable } from './path.ts';
+import { edgeBetween, mainNetwork, NodeIndex, pavementOffset, route, walkable } from './path.ts';
 import type { Category, Place } from './places.ts';
 
-export type Pose = 'walk' | 'stand' | 'sit' | 'dance' | 'peek';
+export type Pose = 'walk' | 'stand' | 'sit' | 'dance' | 'peek' | 'taichi';
+
+interface Straight {
+  from: { lng: number; lat: number };
+  to: { lng: number; lat: number };
+  len: number;
+  pos: number;
+  /** What happens at the end: settle at the spot, or carry on along the route. */
+  then: 'stay' | 'route';
+}
 
 export interface Person {
   colour: string;
@@ -22,12 +35,16 @@ export interface Person {
   /** Which pavement (left or right of the road's centre line). */
   side: 1 | -1;
   pose: Pose;
+  /** What they'll do once at their spot. */
+  stayPose: Pose;
   /** Seconds left at the current spot (when not walking). */
   stay: number;
   /** Index into places, or -1 for a stroller with no destination. */
   goal: number;
-  /** Where they stand while staying, with a little personal space. */
+  /** Where they stand while staying. */
   spot: { lng: number; lat: number } | null;
+  /** Walking straight between the street and their spot (off the network). */
+  straight: Straight | null;
   /** Direction faced while staying (radians, 0 = east, counter-clockwise). */
   facing: number;
   phase: number;
@@ -36,6 +53,14 @@ export interface Person {
   leaving: boolean;
   /** No longer counted towards a place (or the strollers). */
   released: boolean;
+  kid: boolean;
+  /** Colour of the dog they're walking, if any. */
+  dog: string | null;
+  /** Colour of the balloon they're holding, if any. */
+  balloon: string | null;
+  /** The person this one is with (they walk side by side and chat). */
+  leader: Person | null;
+  friend: Person | null;
 }
 
 /** Where to draw a person this frame. */
@@ -50,6 +75,9 @@ export interface PersonView {
   phase: number;
   alpha: number;
   colour: string;
+  kid: boolean;
+  dog: string | null;
+  balloon: string | null;
 }
 
 const POSES: Partial<Record<Category, [Pose, number][]>> = {
@@ -58,53 +86,90 @@ const POSES: Partial<Record<Category, [Pose, number][]>> = {
   playground: [['dance', 0.3], ['stand', 0.6], ['sit', 0.1]],
   restaurant: [['stand', 0.9], ['peek', 0.1]],
   cafe: [['sit', 0.35], ['stand', 0.6], ['peek', 0.05]],
-  foodcourt: [['stand', 0.6], ['sit', 0.4]],
+  foodcourt: [['stand', 0.4], ['sit', 0.6]],
   shop: [['peek', 0.35], ['stand', 0.65]],
   mall: [['stand', 0.8], ['peek', 0.2]],
+  beach: [['sit', 0.6], ['stand', 0.3], ['peek', 0.1]],
 };
 
 /** Places people stroll around inside rather than stand at (zoo paths, attractions, parks). */
-const WANDER: ReadonlySet<Category> = new Set(['zoo', 'attraction', 'museum', 'park']);
+const WANDER: ReadonlySet<Category> = new Set(['zoo', 'attraction', 'museum', 'park', 'beach']);
 /** Places people go into: they vanish at the door rather than stand outside. */
 const ENTER: ReadonlySet<Category> = new Set(['office', 'school', 'hospital', 'hotel', 'transit', 'worship']);
+/** How likely someone going to a kind of place has company. */
+const PAIRS: Partial<Record<Category, number>> = { nightlife: 0.45, restaurant: 0.4, cafe: 0.35, park: 0.35, zoo: 0.5, playground: 0.6, beach: 0.45, mall: 0.35, attraction: 0.4, foodcourt: 0.3, shop: 0.25 };
+/** Where children come along (by day), and how often they carry a balloon. */
+const KIDS: Partial<Record<Category, number>> = { playground: 0.7, zoo: 0.55, park: 0.35, beach: 0.35, attraction: 0.35, mall: 0.2 };
+const BALLOONS: Partial<Record<Category, number>> = { zoo: 0.45, attraction: 0.35, playground: 0.3, park: 0.15 };
+const DOG_PLACES: ReadonlySet<Category> = new Set(['park', 'beach']);
+const BALLOON_COLOURS = ['#ff5a7a', '#ffd166', '#7cc6fe', '#8fdc9a', '#ff9f68', '#c39bff'];
+const DOG_COLOURS = ['#f5e6d3', '#d9a066', '#8a6a55', '#ffffff', '#3d3542', '#e8c07d'];
+
+export interface CrowdOptions {
+  /** Whether a spot is outside buildings. */
+  outdoors?: (lng: number, lat: number) => boolean;
+  /** Widens pavements to suit figures drawn bigger than life. */
+  kerb?: number;
+  /** A spot for places where people spread out (a beach), or null to use the street. */
+  scatter?: (place: Place) => { lng: number; lat: number } | null;
+}
 
 export class Crowd {
   people: Person[] = [];
+  /** Local hour: decides tai chi or dancing, and whether children are out. */
+  hour = 12;
   private index: NodeIndex;
   private placeNode: (number | null)[];
   private desired: number[] = [];
   private assigned: number[] = [];
+  private slots: number[] = [];
+  /** Seconds before trying a place again after its door couldn't be reached. */
+  private cooldown: Float32Array;
+  /** Where the next round of spawning starts, so every place gets its turn. */
+  private cursor = 0;
   private strollers = 0;
   private indoorEdges = new Set<number>();
   /** Per edge: metres from the centre line to walk, left and right of a → b, clear of buildings. */
   private sides = new Map<number, [number, number]>();
   private desiredStrollers = 0;
+  /** Time-lapse speed: people stay for shorter and crowds change faster. */
+  private pace = 1;
+  private outdoors: (lng: number, lat: number) => boolean;
+  private kerb: number;
+  private scatter?: CrowdOptions['scatter'];
 
   /**
-   * `outdoors` says whether a spot is outside buildings: people gather and
-   * wander only where they'd be seen (OpenStreetMap often maps a whole complex,
-   * like Clarke Quay, as one building with walkways inside). `kerb` widens
-   * pavements to suit figures drawn bigger than life.
+   * People gather and wander only where they'd be seen (OpenStreetMap often
+   * maps a whole complex, like Clarke Quay, as one building with walkways
+   * inside). The last two arguments are kept for older callers: prefer `options`.
    */
   constructor(
     private g: RoadGraph,
     private places: Place[],
     private colours: string[],
     private rand: () => number,
-    private outdoors: (lng: number, lat: number) => boolean = () => true,
-    private kerb = 1,
+    outdoors: ((lng: number, lat: number) => boolean) | CrowdOptions = () => true,
+    kerb = 1,
   ) {
-    this.index = new NodeIndex(g, undefined, undefined, outdoors);
+    const o: CrowdOptions = typeof outdoors === 'function' ? { outdoors, kerb } : outdoors;
+    this.outdoors = o.outdoors ?? (() => true);
+    this.kerb = o.kerb ?? 1;
+    this.scatter = o.scatter;
     // Walkways under buildings (covered arcades, malls) would hide walkers under roofs: avoid them.
     g.edges.forEach((e, i) => {
       const a = g.nodes[e.a];
       const b = g.nodes[e.b];
-      const under = [0.2, 0.5, 0.8].some((t) => !outdoors(a.lng + (b.lng - a.lng) * t, a.lat + (b.lat - a.lat) * t));
+      const under = [0.2, 0.5, 0.8].some((t) => !this.outdoors(a.lng + (b.lng - a.lng) * t, a.lat + (b.lat - a.lat) * t));
       if (under) this.indoorEdges.add(i);
     });
+    // Walks start and end on the main, connected network, so a route always exists.
+    const main = mainNetwork(g, this.indoorEdges);
+    this.index = new NodeIndex(g, undefined, undefined, (lng, lat, id) => main.has(id) && this.outdoors(lng, lat));
     // The walkable node nearest each place: its "front door" on the pavement.
     this.placeNode = places.map((p) => this.index.nearest(p.lng, p.lat));
     this.assigned = places.map(() => 0);
+    this.slots = places.map(() => 0);
+    this.cooldown = new Float32Array(places.length);
   }
 
   /** How many people each place should have now, and how many idle strollers. */
@@ -126,32 +191,60 @@ export class Crowd {
     this.desiredStrollers = strollers;
   }
 
+  /** Time-lapse: 1 is real time; higher means shorter stays and faster turnover. */
+  setPace(pace: number): void {
+    this.pace = Math.max(1, pace);
+  }
+
   /** Counts for tests and the sound (busier streets, more murmur). */
   stats(): { total: number; byPlace: number[]; strollers: number } {
     return { total: this.people.length, byPlace: [...this.assigned], strollers: this.strollers };
   }
 
   step(dt: number): void {
-    this.rebalance();
+    this.rebalance(dt);
+    const fade = dt * 1.5 * Math.min(4, this.pace);
     for (const p of this.people) {
-      p.phase += dt * (p.pose === 'dance' ? 9 : 7);
-      p.alpha = p.leaving && this.arrived(p) ? p.alpha - dt * 1.5 : Math.min(1, p.alpha + dt * 1.5);
-      if (this.arrived(p)) this.atDestination(p, dt);
+      p.phase += dt * (p.pose === 'dance' ? 9 : p.pose === 'taichi' ? 1.2 : 7);
+      // Companions mirror the person they're with.
+      if (p.leader) {
+        p.alpha = p.leader.alpha;
+        p.pose = p.leader.straight || !this.arrived(p.leader) ? 'walk' : p.leader.pose === 'dance' ? 'dance' : p.kid ? 'stand' : p.leader.pose;
+        continue;
+      }
+      const done = this.arrived(p) && !p.straight;
+      // In a time-lapse, people heading home fade as they go (they can't walk 1,440 times faster).
+      if (p.leaving && this.pace > 1 && !done) p.alpha -= dt * 0.25 * this.pace;
+      else p.alpha = p.leaving && done ? p.alpha - fade : Math.min(1, p.alpha + fade);
+      if (p.straight) this.walkStraight(p, dt);
+      else if (this.arrived(p)) this.atDestination(p, dt);
       else this.walk(p, dt);
     }
-    // Remove people who have faded away at home.
-    const gone = this.people.filter((p) => p.alpha <= 0);
-    if (gone.length) {
-      for (const p of gone) this.release(p);
+    // Remove people who have faded away at home (and whoever was with them).
+    if (this.people.some((p) => p.alpha <= 0)) {
+      for (const p of this.people) if (p.alpha <= 0) this.release(p);
       this.people = this.people.filter((p) => p.alpha > 0);
     }
   }
 
   view(p: Person): PersonView {
+    if (p.leader) return this.companionView(p);
     const g = this.g;
-    if (p.spot && this.arrived(p)) {
-      return { ...p.spot, heading: p.facing, lateral: 0, pose: p.pose, phase: p.phase, alpha: p.alpha, colour: p.colour };
+    const base = { phase: p.phase, alpha: p.alpha, colour: p.colour, kid: p.kid, dog: p.dog, balloon: p.balloon };
+    if (p.straight) {
+      const s = p.straight;
+      const t = Math.min(1, s.pos / (s.len || 1));
+      const k = Math.cos((s.from.lat * Math.PI) / 180);
+      return {
+        lng: s.from.lng + (s.to.lng - s.from.lng) * t,
+        lat: s.from.lat + (s.to.lat - s.from.lat) * t,
+        heading: Math.atan2(s.to.lat - s.from.lat, (s.to.lng - s.from.lng) * k),
+        lateral: 0,
+        pose: 'walk',
+        ...base,
+      };
     }
+    if (p.spot && this.arrived(p)) return { ...p.spot, heading: p.facing, lateral: 0, pose: p.pose, ...base };
     const a = g.nodes[p.route[p.leg]];
     const b = g.nodes[p.route[Math.min(p.leg + 1, p.route.length - 1)]];
     const len = metres(a, b) || 1;
@@ -171,10 +264,24 @@ export class Crowd {
       heading: Math.atan2(b.lat - a.lat, (b.lng - a.lng) * k),
       lateral,
       pose: 'walk',
-      phase: p.phase,
-      alpha: p.alpha,
-      colour: p.colour,
+      ...base,
     };
+  }
+
+  /** Side by side while walking; face to face (chatting) while staying. */
+  private companionView(p: Person): PersonView {
+    const v = this.view(p.leader!);
+    const gap = 1.3 * this.kerb;
+    const own = { colour: p.colour, kid: p.kid, dog: p.dog, balloon: p.balloon, phase: p.phase, alpha: p.alpha };
+    if (v.pose === 'walk') {
+      // Step towards the road if the leader is out on a pavement, so neither walks into a wall.
+      const lateral = Math.abs(v.lateral) > gap ? v.lateral - Math.sign(v.lateral) * gap : v.lateral + gap;
+      return { ...v, ...own, lateral, pose: 'walk' };
+    }
+    const at = offset(v.lng, v.lat, Math.cos(v.heading) * gap, Math.sin(v.heading) * gap);
+    const spot = this.outdoors(at.lng, at.lat) ? at : offset(v.lng, v.lat, -Math.sin(v.heading) * gap, Math.cos(v.heading) * gap);
+    const heading = Math.atan2(v.lat - spot.lat, (v.lng - spot.lng) * Math.cos((v.lat * Math.PI) / 180));
+    return { ...v, ...own, ...spot, heading, lateral: 0, pose: p.pose };
   }
 
   /* ---------- internals ---------- */
@@ -236,6 +343,21 @@ export class Crowd {
     return { lng: n.lng, lat: n.lat };
   }
 
+  /** A place in the dance (or tai chi) formation: rows facing the same way. */
+  private formationSpot(i: number): { lng: number; lat: number } {
+    const place = this.places[i];
+    // The formation gathers within easy reach of the path people arrive by.
+    const door = this.g.nodes[this.placeNode[i]!];
+    const d = metres(door, place);
+    const centre = d < 30 ? place : { lng: door.lng + ((place.lng - door.lng) * 18) / d, lat: door.lat + ((place.lat - door.lat) * 18) / d };
+    const k = this.slots[i]++ % 36;
+    const gap = 1.25 * this.kerb;
+    const row = Math.floor(k / 6);
+    const col = (k % 6) - 2.5;
+    const spot = offset(centre.lng, centre.lat, col * gap, -row * gap);
+    return this.outdoors(spot.lng, spot.lat) ? spot : { lng: centre.lng, lat: centre.lat };
+  }
+
   private arrived(p: Person): boolean {
     return p.leg >= p.route.length - 1;
   }
@@ -254,6 +376,15 @@ export class Crowd {
     if (this.arrived(p)) this.arrive(p);
   }
 
+  private walkStraight(p: Person, dt: number): void {
+    const s = p.straight!;
+    p.pose = 'walk';
+    s.pos += p.speed * dt;
+    if (s.pos < s.len) return;
+    p.straight = null;
+    if (s.then === 'stay') p.pose = p.stayPose;
+  }
+
   private arrive(p: Person): void {
     p.pos = 0;
     if (p.leaving) return; // fades out in step()
@@ -262,18 +393,28 @@ export class Crowd {
       p.leaving = true; // went inside
       return;
     }
-    // Stand near the door with a little space, facing the place.
-    p.spot = this.standSpot(p.route[p.route.length - 1], place);
-    p.facing = place
-      ? Math.atan2(place.lat - p.spot.lat, (place.lng - p.spot.lng) * Math.cos((p.spot.lat * Math.PI) / 180)) + (this.rand() - 0.5) * 1.2
-      : this.rand() * Math.PI * 2;
-    p.pose = this.pickPose(place?.category);
-    p.stay = 20 + this.rand() * 70;
+    const node = p.route[p.route.length - 1];
+    if (place?.category === 'plaza') p.spot = this.formationSpot(p.goal);
+    else if (place && this.scatter && place.category === 'beach') p.spot = this.scatter(place) ?? this.standSpot(node, place);
+    else p.spot = this.standSpot(node, place);
+    const plaza = place?.category === 'plaza';
+    p.facing = plaza
+      ? Math.PI / 2 // everyone faces the same way in a formation
+      : place
+        ? Math.atan2(place.lat - p.spot.lat, (place.lng - p.spot.lng) * Math.cos((p.spot.lat * Math.PI) / 180)) + (this.rand() - 0.5) * 1.2
+        : this.rand() * Math.PI * 2;
+    p.stayPose = plaza ? (this.hour < 12 ? 'taichi' : 'dance') : this.pickPose(place?.category);
+    p.stay = (20 + this.rand() * 70) * (plaza ? 3 : 1);
+    // Walk over to the spot rather than appearing there.
+    const from = this.g.nodes[node];
+    const len = metres(from, p.spot);
+    if (len > 0.5) p.straight = { from: { lng: from.lng, lat: from.lat }, to: p.spot, len, pos: 0, then: 'stay' };
+    else p.pose = p.stayPose;
   }
 
   private atDestination(p: Person, dt: number): void {
     if (p.leaving) return;
-    p.stay -= dt;
+    p.stay -= dt * this.pace;
     if (p.stay > 0) return;
     const place = p.goal >= 0 ? this.places[p.goal] : null;
     // Wanderers drift to another spot nearby; others move on to the next stop or head home.
@@ -295,23 +436,31 @@ export class Crowd {
   }
 
   /** Add or send home people so each place drifts towards its desired count. */
-  private rebalance(): void {
-    // Crowds build gradually, but faster when far below target (e.g. just after arriving).
+  private rebalance(dt: number): void {
+    // Crowds build gradually, but faster when far below target (and in a time-lapse).
     const shortfall = this.desired.reduce((a, d, i) => a + Math.max(0, d - this.assigned[i]), 0);
-    let budget = Math.min(8, 2 + Math.floor(shortfall / 25));
-    for (let i = 0; i < this.places.length && budget > 0; i++) {
-      if (this.assigned[i] < this.desired[i]) {
-        if (this.spawnFor(i)) budget--;
-      }
+    let budget = Math.min(24, Math.min(8, 2 + Math.floor(shortfall / 25)) * this.pace);
+    // Route searches are the expensive part: a few attempts per frame, places taking turns,
+    // and a rest for places whose door can't be reached.
+    let attempts = budget * 2;
+    const n = this.places.length;
+    for (let i = 0; i < n; i++) if (this.cooldown[i] > 0) this.cooldown[i] -= dt;
+    for (let k = 0; k < n && budget > 0 && attempts > 0; k++) {
+      const i = (this.cursor + k) % n;
+      if (this.assigned[i] >= this.desired[i] || this.cooldown[i] > 0) continue;
+      attempts--;
+      if (this.spawnFor(i)) budget--;
+      else this.cooldown[i] = 20;
+      this.cursor = (i + 1) % n;
     }
     if (this.strollers < this.desiredStrollers && budget > 0) this.spawnStroller();
     // Too many: the longest-staying at that place leave first.
     for (const p of this.people) {
-      if (p.leaving || p.goal < 0) continue;
-      if (this.assigned[p.goal] > this.desired[p.goal] && this.arrived(p) && p.stay < 5) this.goHome(p);
+      if (p.leaving || p.goal < 0 || p.leader) continue;
+      if (this.assigned[p.goal] > this.desired[p.goal] && this.arrived(p) && !p.straight && p.stay < 5 * this.pace) this.goHome(p);
     }
     if (this.strollers > this.desiredStrollers) {
-      const s = this.people.find((p) => p.goal < 0 && !p.leaving);
+      const s = this.people.find((p) => p.goal < 0 && !p.leaving && !p.leader);
       if (s) this.goHome(s);
     }
   }
@@ -332,18 +481,36 @@ export class Crowd {
       speed: 1.1 + this.rand() * 0.4,
       side: this.rand() < 0.5 ? 1 : -1,
       pose: 'walk',
+      stayPose: 'stand',
       stay: 0,
       goal: -1,
       spot: null,
+      straight: null,
       facing: 0,
       phase: this.rand() * Math.PI * 2,
       alpha: 0,
       leaving: false,
       released: false,
+      kid: false,
+      dog: null,
+      balloon: null,
+      leader: null,
+      friend: null,
     };
   }
 
-  /** Someone sets off for place i from somewhere a short walk away. */
+  /** Day-time extras: children, balloons and dogs, by where people are going. */
+  private dressUp(p: Person, category: Category | null, kid: boolean): void {
+    const day = this.hour >= 8 && this.hour <= 20;
+    p.kid = kid;
+    if (kid) p.speed = Math.max(0.9, p.speed - 0.2);
+    if (category && kid && day && this.rand() < (BALLOONS[category] ?? 0)) p.balloon = BALLOON_COLOURS[Math.floor(this.rand() * BALLOON_COLOURS.length)];
+    const walkies = (this.hour >= 6 && this.hour <= 9.5) || (this.hour >= 17 && this.hour <= 21.5);
+    const dogChance = category && DOG_PLACES.has(category) ? 0.25 : category === null && walkies ? 0.2 : 0;
+    if (!kid && this.rand() < dogChance) p.dog = DOG_COLOURS[Math.floor(this.rand() * DOG_COLOURS.length)];
+  }
+
+  /** Someone sets off for place i from somewhere a short walk away (maybe with company). */
   private spawnFor(i: number): boolean {
     const door = this.placeNode[i];
     if (door === null) return false;
@@ -351,9 +518,21 @@ export class Crowd {
     const start = this.nearbyNode(door, 250);
     const path = route(this.g, start, door, undefined, this.indoorEdges);
     if (!path) return false;
+    const category = this.places[i].category;
     Object.assign(p, { route: path, goal: i });
+    this.dressUp(p, category, false);
     this.assigned[i]++;
     this.people.push(p);
+    const day = this.hour >= 8 && this.hour <= 20;
+    // Company comes along (and doesn't count towards the place: a pair is one visit).
+    if (this.rand() < (PAIRS[category] ?? 0.1)) {
+      const f = this.newPerson();
+      const kid = day && this.rand() < (KIDS[category] ?? 0);
+      this.dressUp(f, category, kid);
+      Object.assign(f, { goal: i, leader: p, released: false, speed: p.speed });
+      p.friend = f;
+      this.people.push(f);
+    }
     if (path.length === 1) this.arrive(p);
     return true;
   }
@@ -366,8 +545,20 @@ export class Crowd {
     const path = route(this.g, start, this.nearbyNode(start, 300), undefined, this.indoorEdges);
     if (!path || path.length < 2) return;
     Object.assign(p, { route: path, goal: -1 });
+    this.dressUp(p, null, false);
     this.strollers++;
     this.people.push(p);
+  }
+
+  /** Back from the spot to the street (walking, not jumping), then along the route. */
+  private leaveSpot(p: Person, path: number[]): void {
+    const start = this.g.nodes[path[0]];
+    const here = p.spot && this.arrived(p) ? p.spot : null;
+    Object.assign(p, { route: path, leg: 0, pos: 0, spot: null, straight: null });
+    if (here) {
+      const len = metres(here, start);
+      if (len > 0.5) p.straight = { from: here, to: { lng: start.lng, lat: start.lat }, len, pos: 0, then: 'route' };
+    }
   }
 
   private sendTo(p: Person, node: number, goal: number): void {
@@ -377,7 +568,8 @@ export class Crowd {
       p.stay = 10 + this.rand() * 20;
       return;
     }
-    Object.assign(p, { route: path, leg: 0, pos: 0, spot: null, goal });
+    this.leaveSpot(p, path);
+    p.goal = goal;
   }
 
   private goHome(p: Person): void {
@@ -385,14 +577,17 @@ export class Crowd {
     p.leaving = true;
     const from = p.route[p.route.length - 1];
     const path = route(this.g, from, this.nearbyNode(from, 300), undefined, this.indoorEdges);
-    Object.assign(p, { route: path && path.length > 1 ? path : [from], leg: 0, pos: 0, spot: null, goal: -1 });
+    this.leaveSpot(p, path && path.length > 1 ? path : [from]);
+    p.goal = -1;
   }
 
-  /** Stop counting a person towards their place (or the strollers). */
+  /** Stop counting a person (and their companion) towards their place or the strollers. */
   private release(p: Person): void {
     if (p.released) return;
     p.released = true;
+    if (p.leader) return; // companions were never counted
     if (p.goal >= 0) this.assigned[p.goal]--;
-    else this.strollers--;
+    else if (!p.leader) this.strollers--;
+    if (p.friend) this.release(p.friend);
   }
 }

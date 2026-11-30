@@ -7,7 +7,7 @@ import { moodOf } from '../src/weather.ts';
 // A small grid of streets around (103.85, 1.29), ~110 m blocks, plus one footpath.
 const D = 0.001;
 const grid: Line[] = [
-  { cls: 'primary', coords: [[103.85, 1.29], [103.85 + D, 1.29], [103.85 + 2 * D, 1.29]] },
+  { cls: 'trunk', coords: [[103.85, 1.29], [103.85 + D, 1.29], [103.85 + 2 * D, 1.29]] },
   { cls: 'minor', coords: [[103.85, 1.29 + D], [103.85 + D, 1.29 + D], [103.85 + 2 * D, 1.29 + D]] },
   { cls: 'minor', coords: [[103.85, 1.29], [103.85, 1.29 + D]] },
   { cls: 'minor', coords: [[103.85 + 2 * D, 1.29], [103.85 + 2 * D, 1.29 + D]] },
@@ -40,7 +40,7 @@ describe('RoadGraph', () => {
     const rand = seeded(3);
     for (let i = 0; i < 50; i++) {
       expect(g.edges[g.randomEdge('car', rand)!].cls).not.toBe('path');
-      expect(g.edges[g.randomEdge('person', rand)!].cls).not.toBe('primary');
+      expect(g.edges[g.randomEdge('person', rand)!].cls).not.toBe('trunk');
     }
   });
 });

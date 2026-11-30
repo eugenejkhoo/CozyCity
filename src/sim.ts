@@ -27,7 +27,7 @@ export interface Edge {
 
 /** Road classes from OpenMapTiles that cars and people use. */
 const CAR_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service']);
-const PEOPLE_CLASSES = new Set(['path', 'pedestrian', 'track', 'minor', 'service']);
+const PEOPLE_CLASSES = new Set(['path', 'pedestrian', 'track', 'minor', 'service', 'tertiary', 'secondary', 'primary']);
 
 /** Calm, not realistic, speeds in metres per second. */
 const CAR_SPEED: Record<string, number> = { motorway: 15, trunk: 13, primary: 10, secondary: 9, tertiary: 8, minor: 6, service: 4 };

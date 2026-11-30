@@ -6,7 +6,7 @@
 import { OUTDOOR, type Category } from './places.ts';
 
 /** [hour, level] points, linearly interpolated; hour 24 wraps to 0. */
-type Curve = [number, number][];
+export type Curve = [number, number][];
 
 interface Profile {
   weekday: Curve;
@@ -86,9 +86,18 @@ const PROFILES: Record<Category, Profile> = {
     weekend: [[0, 0.1], [9, 0.4], [17, 0.4], [21, 0.15], [24, 0.1]],
   },
   parking: { weekday: [[0, 0], [24, 0]], weekend: [[0, 0], [24, 0]] },
+  beach: {
+    weekday: [[0, 0], [5.5, 0], [6.5, 0.3], [8, 0.35], [11, 0.5], [14, 0.7], [17, 0.6], [19, 0.15], [20.5, 0], [24, 0]],
+    weekend: [[0, 0], [5.5, 0], [6.5, 0.4], [9, 0.6], [12, 1], [15, 1], [18, 0.6], [19.5, 0.15], [20.5, 0], [24, 0]],
+  },
+  // Tai chi at dawn, square dancing after dinner.
+  plaza: {
+    weekday: [[0, 0], [5.75, 0], [6.5, 0.8], [8, 0.6], [9, 0], [18.5, 0], [19.25, 1], [21, 0.8], [21.75, 0], [24, 0]],
+    weekend: [[0, 0], [5.75, 0], [6.5, 0.9], [8.5, 0.6], [9.5, 0], [18.5, 0], [19.25, 1], [21, 0.9], [22, 0], [24, 0]],
+  },
 };
 
-function sample(curve: Curve, hour: number): number {
+export function sample(curve: Curve, hour: number): number {
   for (let i = 1; i < curve.length; i++) {
     const [h1, v1] = curve[i];
     const [h0, v0] = curve[i - 1];

@@ -23,7 +23,11 @@ export type Category =
   | 'worship'
   | 'hotel'
   | 'hospital'
-  | 'parking';
+  | 'parking'
+  /** A beach: people spread out on the sand. */
+  | 'beach'
+  /** A square or park corner where people gather to dance or do tai chi (Shanghai). */
+  | 'plaza';
 
 export interface Place {
   lng: number;
@@ -53,6 +57,8 @@ export const WEIGHT: Record<Category, number> = {
   hotel: 1,
   hospital: 2,
   parking: 0,
+  beach: 30,
+  plaza: 14,
 };
 
 /** Map an OpenMapTiles POI class/subclass to a category; null for street furniture etc. */
@@ -131,4 +137,4 @@ export function toPlace(lng: number, lat: number, cls: string, subclass?: string
 }
 
 /** Places drawn outdoors are emptied by rain; indoor ones barely notice. */
-export const OUTDOOR: ReadonlySet<Category> = new Set(['park', 'playground', 'zoo', 'attraction']);
+export const OUTDOOR: ReadonlySet<Category> = new Set(['park', 'playground', 'zoo', 'attraction', 'beach', 'plaza']);

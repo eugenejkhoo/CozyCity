@@ -41,9 +41,12 @@ export function randomInRing(ring: LngLat[], rand: () => number): { lng: number;
 
 /** Building footprints in a coarse grid, for "is this spot indoors?" checks. */
 export class Footprints {
-  private cells = new Map<string, Ring[]>();
-  constructor(rings: LngLat[][], private cell = 0.0008) {
-    for (const r of rings) {
+  private cells = new Map<string, number[]>();
+  constructor(
+    private rings: LngLat[][],
+    private cell = 0.0008,
+  ) {
+    rings.forEach((r, i) => {
       let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
       for (const [x, y] of r) {
         w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
@@ -52,19 +55,26 @@ export class Footprints {
         for (let y = Math.floor(s / cell); y <= Math.floor(n / cell); y++) {
           const key = `${x}:${y}`;
           const list = this.cells.get(key);
-          if (list) list.push(r);
-          else this.cells.set(key, [r]);
+          if (list) list.push(i);
+          else this.cells.set(key, [i]);
         }
       }
+    });
+  }
+
+  /** Index of the footprint containing a point, or -1. */
+  which(lng: number, lat: number): number {
+    for (const i of this.cells.get(`${Math.floor(lng / this.cell)}:${Math.floor(lat / this.cell)}`) ?? []) {
+      if (pointInRing(lng, lat, this.rings[i])) return i;
     }
+    return -1;
   }
 
   indoors(lng: number, lat: number): boolean {
-    return (this.cells.get(`${Math.floor(lng / this.cell)}:${Math.floor(lat / this.cell)}`) ?? []).some((r) => pointInRing(lng, lat, r));
+    return this.which(lng, lat) >= 0;
   }
 }
 
-type Ring = LngLat[];
 
 /* ---------- birds ---------- */
 
@@ -203,6 +213,7 @@ export class Boats {
   constructor(
     private lines: LngLat[][],
     private rand: () => number,
+    private colours = BOAT_COLOURS,
   ) {
     this.cum = lines.map((l) => {
       const c = [0];
@@ -225,7 +236,7 @@ export class Boats {
         pos: this.rand() * this.cum[line].at(-1)!,
         dir: this.rand() < 0.5 ? 1 : -1,
         speed: 1.5 + this.rand() * 1.5,
-        colour: BOAT_COLOURS[Math.floor(this.rand() * BOAT_COLOURS.length)],
+        colour: this.colours[Math.floor(this.rand() * this.colours.length)],
         alpha: 0,
       });
     }
@@ -253,6 +264,100 @@ export class Boats {
     const [x1, y1] = line[i];
     const heading = Math.atan2((y1 - y0) * b.dir, (x1 - x0) * b.dir * Math.cos((y0 * Math.PI) / 180));
     return { lng: x0 + (x1 - x0) * t, lat: y0 + (y1 - y0) * t, heading };
+  }
+}
+
+/* ---------- boats on open water (harbours, wide rivers) ---------- */
+
+/** Water polygons as [outer, ...holes]. */
+export type Polygon = LngLat[][];
+
+export const inPolygon = (lng: number, lat: number, p: Polygon) => pointInRing(lng, lat, p[0]) && !p.slice(1).some((h) => pointInRing(lng, lat, h));
+
+export interface HarbourBoat {
+  lng: number;
+  lat: number;
+  heading: number;
+  to: { lng: number; lat: number } | null;
+  /** Seconds to wait (as if at a wharf) before setting off again. */
+  wait: number;
+  speed: number;
+  colour: string;
+  alpha: number;
+}
+
+/**
+ * Boats crossing open water inside the neighbourhood: each picks a point on
+ * the water, checks the way there is all water, sails over, waits a little
+ * (a ferry at its wharf) and sets off again.
+ */
+export class Harbour {
+  boats: HarbourBoat[] = [];
+  constructor(
+    private water: Polygon[],
+    private centre: { lng: number; lat: number },
+    private radius: number,
+    private rand: () => number,
+    private colours: string[],
+  ) {}
+
+  isWater(lng: number, lat: number): boolean {
+    return this.water.some((p) => inPolygon(lng, lat, p));
+  }
+
+  /** A random point on the water within the circle, or null. */
+  private spot(): { lng: number; lat: number } | null {
+    for (let i = 0; i < 40; i++) {
+      const a = this.rand() * Math.PI * 2;
+      const r = Math.sqrt(this.rand()) * this.radius * 0.95;
+      const p = offset(this.centre.lng, this.centre.lat, Math.cos(a) * r, Math.sin(a) * r);
+      if (this.isWater(p.lng, p.lat)) return p;
+    }
+    return null;
+  }
+
+  private clearWay(a: { lng: number; lat: number }, b: { lng: number; lat: number }): boolean {
+    for (let t = 0.1; t < 1; t += 0.1) if (!this.isWater(a.lng + (b.lng - a.lng) * t, a.lat + (b.lat - a.lat) * t)) return false;
+    return true;
+  }
+
+  setCount(n: number): void {
+    while (this.boats.length < n) {
+      const at = this.spot();
+      if (!at) return;
+      this.boats.push({ ...at, heading: this.rand() * Math.PI * 2, to: null, wait: this.rand() * 5, speed: 3 + this.rand() * 3, colour: this.colours[Math.floor(this.rand() * this.colours.length)], alpha: 0 });
+    }
+    if (this.boats.length > n) this.boats.length = n;
+  }
+
+  step(dt: number): void {
+    for (const b of this.boats) {
+      b.alpha = Math.min(1, b.alpha + dt);
+      if (!b.to) {
+        b.wait -= dt;
+        if (b.wait > 0) continue;
+        for (let i = 0; i < 6 && !b.to; i++) {
+          const next = this.spot();
+          if (next && metres(b, next) > 60 && this.clearWay(b, next)) b.to = next;
+        }
+        if (!b.to) b.wait = 2;
+        continue;
+      }
+      const d = metres(b, b.to);
+      if (d < 2) {
+        b.to = null;
+        b.wait = 4 + this.rand() * 12;
+        continue;
+      }
+      const want = Math.atan2(b.to.lat - b.lat, (b.to.lng - b.lng) * Math.cos((b.lat * Math.PI) / 180));
+      // Turn gently towards the target, slow down when close.
+      let turn = want - b.heading;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      b.heading += Math.max(-dt * 0.6, Math.min(dt * 0.6, turn));
+      const v = b.speed * Math.min(1, d / 25) * (Math.abs(turn) > 1 ? 0.4 : 1);
+      const step = Math.min(d, v * dt);
+      Object.assign(b, offset(b.lng, b.lat, Math.cos(want) * step, Math.sin(want) * step));
+    }
   }
 }
 

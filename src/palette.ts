@@ -19,7 +19,9 @@ export type Role =
   | 'path'
   | 'rail'
   | 'label'
-  | 'labelHalo';
+  | 'labelHalo'
+  /** The soft tabletop the neighbourhood diorama sits on. */
+  | 'table';
 
 type Triple = [day: string, dusk: string, night: string];
 
@@ -39,6 +41,7 @@ export const PALETTE: Record<Role, Triple> = {
   rail: ['#d6c6f0', '#cfb2dc', '#5b4f92'],
   label: ['#7b6a8f', '#7a5a78', '#d6d0ff'],
   labelHalo: ['#fffaf3', '#fbe8dc', '#2a2c49'],
+  table: ['#ebe1d1', '#e9d2c6', '#1d1f3a'],
 };
 
 function hex(c: string): [number, number, number] {
@@ -59,25 +62,5 @@ export function colourAt(role: Role, dark: number): string {
   return dark <= 0.5 ? mix(day, dusk, dark / 0.5) : mix(dusk, night, (dark - 0.5) / 0.5);
 }
 
-/**
- * Buildings get one of these pastel colours each (picked per building), so a
- * street reads like a row of toy houses. Night versions are dusky, and the
- * last one is a warm "lights on" colour.
- */
-export const BUILDING_COLOURS: Triple[] = [
-  ['#ffc9b9', '#f4b0a0', '#3d3b6b'],
-  ['#ffb8cc', '#efa2b6', '#463f72'],
-  ['#ffe2a6', '#f3c78f', '#3a4370'],
-  ['#bfe8cf', '#e9c2b4', '#4c3f6e'],
-  ['#d8c8f5', '#d0b0d8', '#52477d'],
-  ['#bfdcfa', '#d9b7d6', '#7d6a93'],
-];
-
-export function buildingColourAt(i: number, dark: number): string {
-  const [day, dusk, night] = BUILDING_COLOURS[i];
-  return dark <= 0.5 ? mix(day, dusk, dark / 0.5) : mix(dusk, night, (dark - 0.5) / 0.5);
-}
-
-/** Pastel car and people colours: chosen to read well on both day and night ground. */
-export const CAR_COLOURS = ['#ff9aa2', '#ffb7a1', '#ffd88a', '#b5e8a3', '#9ad7e8', '#a9b8ff', '#d4a5f5', '#ffffff'];
+/** Pastel townsfolk colours: chosen to read well on both day and night ground (city car colours are in culture/themes.ts). */
 export const PEOPLE_COLOURS = ['#ff8fab', '#ffb86b', '#ffe066', '#8fdc9a', '#7cc6fe', '#b39ddb', '#f7a8d8'];

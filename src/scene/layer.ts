@@ -1,15 +1,43 @@
 /**
  * The 3D layer: a three.js scene drawn inside MapLibre's own render pass,
- * sharing its depth buffer, so buildings hide whatever is behind them (no
- * more people on rooftops). Everything is instanced: one draw call per kind.
+ * sharing its depth buffer, so buildings hide whatever is behind them.
+ * Everything is instanced: one draw call per kind of thing.
  *
- * Local coordinates are metres around an origin near the view centre
- * (x east, y up, z south), re-set when the view moves far, to keep precision.
+ * Local coordinates are metres around the neighbourhood's centre (x east,
+ * y up, z south), set once per neighbourhood.
  */
 import * as maplibregl from 'maplibre-gl';
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from 'maplibre-gl';
 import * as THREE from 'three';
-import { bench, bird, boat, car, folk, lamp, lightMaterial, pool, toon, umbrella } from './models.ts';
+import type { BoatStyle, Theme } from '../culture/themes.ts';
+import type { Prop, PropModel } from '../culture/props.ts';
+import {
+  balloon,
+  bench,
+  bird,
+  boat,
+  boatEyes,
+  bulb,
+  cafe,
+  car,
+  carriage,
+  cart,
+  dog,
+  folk,
+  hawker,
+  lamp,
+  lantern,
+  lightMaterial,
+  palm,
+  parasol,
+  pool,
+  toon,
+  towel,
+  tree,
+  umbrella,
+  vending,
+  waterTower,
+} from './models.ts';
 
 export interface Placed {
   lng: number;
@@ -23,14 +51,23 @@ export interface Placed {
 }
 
 export interface FolkPlaced extends Placed {
-  pose: 'walk' | 'stand' | 'sit' | 'dance' | 'peek';
+  pose: 'walk' | 'stand' | 'sit' | 'dance' | 'peek' | 'taichi';
   phase: number;
+  kid?: boolean;
+  dog?: string | null;
+  balloon?: string | null;
+  /** Sitting on a bench (not on a towel or a hawker stool). */
+  bench?: boolean;
 }
 
 export interface BirdPlaced extends Placed {
   alt: number;
   flying: boolean;
   phase: number;
+}
+
+export interface BoatPlaced extends Placed {
+  roof: string;
 }
 
 export interface Glow {
@@ -42,27 +79,40 @@ export interface Glow {
 
 export interface Frame {
   cars: Placed[];
+  scooters: Placed[];
   parked: Placed[];
   folk: FolkPlaced[];
   birds: BirdPlaced[];
-  boats: Placed[];
+  boats: BoatPlaced[];
+  carriages: Placed[];
   lamps: { lng: number; lat: number }[];
   glows: Glow[];
   /** 0 day … 1 night. */
   dark: number;
   /** Raining: umbrellas up. */
   rain: boolean;
+  /** Beach things out (0 … 1 of them). */
+  beach: number;
   /** Toy scales (multipliers on real size) for this zoom. */
   carScale: number;
   folkScale: number;
 }
 
-const MAX = { cars: 400, parked: 600, folk: 600, birds: 200, boats: 40, lamps: 600, glows: 120 };
+const MAX = { cars: 400, scooters: 150, parked: 600, folk: 1300, birds: 240, boats: 40, lamps: 1600, glows: 120, carriages: 80, dogs: 300, balloons: 250 };
+
+/** Boat proportions by city: hull, cabin and roof stretch (x, y, z) from one toy boat. */
+const BOATS: Record<BoatStyle, { hull: [number, number, number]; cabin: [number, number, number]; roof: [number, number, number]; size: number }> = {
+  bumboat: { hull: [1, 1, 1], cabin: [1.4, 0.9, 1.25], roof: [1.4, 1, 1.1], size: 1 },
+  ferry: { hull: [3, 1.4, 1.6], cabin: [3.2, 1.6, 1.3], roof: [3.2, 1, 1.35], size: 1 },
+  yakatabune: { hull: [2.4, 0.9, 1.3], cabin: [3.2, 1, 1.25], roof: [3, 1, 1.25], size: 1 },
+  cruise: { hull: [3.6, 1.7, 1.9], cabin: [4, 1.8, 1.6], roof: [4, 1, 1.6], size: 1 },
+  'water-taxi': { hull: [1.8, 1.1, 1.2], cabin: [1.6, 1.1, 1.1], roof: [1.6, 1, 1.15], size: 1 },
+};
 
 function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, max: number, colours = true): THREE.InstancedMesh {
-  const m = new THREE.InstancedMesh(geometry, material, max);
+  const m = new THREE.InstancedMesh(geometry, material, Math.max(1, max));
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  if (colours) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+  if (colours) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, max) * 3), 3);
   m.frustumCulled = false;
   m.count = 0;
   return m;
@@ -81,17 +131,30 @@ export class SceneLayer implements CustomLayerInterface {
   private base = new THREE.Matrix4();
   private hemi = new THREE.HemisphereLight('#ffffff', '#f2d9cc', 2.2);
   private sun = new THREE.DirectionalLight('#ffffff', 1.4);
+  /** Shared glow levels: townsfolk, lanterns and lit windows on boats and trains. */
   private glow = { value: 0 };
+  private lanternGlow = { value: 0 };
+  private cabinGlow = { value: 0 };
+  private treeGlow = { value: 0 };
+  /** Trees in festive lights: their canopies swap to the light colour after dark. */
+  private litTrees: { mesh: THREE.InstancedMesh; day: string[]; night: string[] }[] = [];
+  private litAtNight = false;
 
   private m = {} as Record<string, THREE.InstancedMesh>;
+  /** Static props, rebuilt per neighbourhood: mesh, how many are always shown, how many beach extras. */
+  private props: { mesh: THREE.InstancedMesh; fixed: number; beach: number }[] = [];
+  private theme: Theme | null = null;
   private lampLights = { bulbs: new THREE.MeshBasicMaterial({ color: '#fff0b8', transparent: true, opacity: 0.4 }) };
   private pools = {
     car: lightMaterial('#ffe9a8'),
     lamp: lightMaterial('#ffd98a'),
     crowd: lightMaterial('#ffffff'),
+    store: lightMaterial('#eaf6ff'),
   };
   private carLampMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5 });
   private lanternMat = new THREE.MeshBasicMaterial({ color: '#ffe3a1', transparent: true, opacity: 0.6 });
+  private panelMat = new THREE.MeshBasicMaterial({ color: '#eef7ff' });
+  private windowMat = new THREE.MeshBasicMaterial({ color: '#cfe6ff' });
 
   // Scratch objects, reused every frame.
   private tm = new THREE.Matrix4();
@@ -116,14 +179,23 @@ export class SceneLayer implements CustomLayerInterface {
     m.carCabin = instanced(car.cabin(), glass, MAX.cars + MAX.parked, false);
     m.carLamps = instanced(car.lamps(), this.carLampMat, MAX.cars, false);
     m.carPools = instanced(pool(), this.pools.car, MAX.cars, false);
-    m.folk = instanced(folk(), toon(this.glow), MAX.folk);
+    // Scooters: a little rounded body; the rider is one of the townsfolk.
+    m.scooters = instanced(car.body().scale(0.38, 0.55, 0.32), paint, MAX.scooters);
+    m.folk = instanced(folk(), toon(this.glow, '#ffffff', true), MAX.folk + MAX.scooters);
+    m.dogs = instanced(dog(), toon(undefined, '#ffffff', true), MAX.dogs);
+    m.balloons = instanced(balloon(), toon(this.lanternGlow, '#ffffff', true), MAX.balloons);
     m.umbrellas = instanced(umbrella(), toon(), MAX.folk);
     m.benches = instanced(bench(), toon(undefined, '#e2bf9a'), MAX.folk, false);
     m.birds = instanced(bird.body(), toon(), MAX.birds);
     m.wings = instanced(bird.wings(), toon(), MAX.birds);
     m.boatHull = instanced(boat.hull(), toon(), MAX.boats);
-    m.boatCabin = instanced(boat.cabin(), toon(undefined, '#fffaf3'), MAX.boats, false);
+    m.boatCabin = instanced(boat.cabin(), toon(this.cabinGlow, '#fffaf3'), MAX.boats, false);
+    m.boatRoof = instanced(boat.hull().scale(0.55, 0.14, 0.92).translate(-0.3, 1.82, 0), toon(), MAX.boats);
+    m.boatEyes = instanced(boatEyes(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), MAX.boats, false);
     m.lanterns = instanced(boat.lantern(), this.lanternMat, MAX.boats, false);
+    m.trainBody = instanced(carriage.body(), toon(), MAX.carriages);
+    m.trainStripe = instanced(carriage.stripe(), toon(), MAX.carriages);
+    m.trainWindows = instanced(carriage.windows(), this.windowMat, MAX.carriages, false);
     m.lampPosts = instanced(lamp.post(), toon(undefined, '#b9aed6'), MAX.lamps, false);
     m.lampBulbs = instanced(lamp.bulb(), this.lampLights.bulbs, MAX.lamps, false);
     m.lampPools = instanced(pool(), this.pools.lamp, MAX.lamps, false);
@@ -131,7 +203,7 @@ export class SceneLayer implements CustomLayerInterface {
     for (const mesh of Object.values(m)) this.scene.add(mesh);
   }
 
-  /** Re-anchor local coordinates near the view centre. */
+  /** Anchor local coordinates at the neighbourhood's centre. */
   setOrigin(lng: number, lat: number): void {
     this.origin = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], 0);
     this.metre = this.origin.meterInMercatorCoordinateUnits();
@@ -141,32 +213,92 @@ export class SceneLayer implements CustomLayerInterface {
       .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
   }
 
-  /** Lng/lat to local metres: x east, z south (web-mercator maths inlined: this runs ~2,000×/frame). */
+  setTheme(theme: Theme): void {
+    this.theme = theme;
+  }
+
+  /** Lay out the neighbourhood's props (trees, lanterns, tables…), once. */
+  setProps(props: Prop[]): void {
+    if (!this.renderer) return;
+    for (const p of this.props) {
+      this.scene.remove(p.mesh);
+      p.mesh.dispose();
+    }
+    this.props = [];
+    this.litTrees = [];
+    this.litAtNight = false;
+    const byModel = new Map<PropModel, Prop[]>();
+    for (const p of props) {
+      const list = byModel.get(p.model);
+      if (list) list.push(p);
+      else byModel.set(p.model, [p]);
+    }
+    const add = (list: Prop[], geometry: THREE.BufferGeometry, material: THREE.Material, colours = true, scale = (p: Prop) => p.scale ?? 1) => {
+      // Beach things last, so showing "some of them" is just a count.
+      const sorted = [...list.filter((p) => !p.group), ...list.filter((p) => p.group)];
+      const mesh = instanced(geometry, material, sorted.length, colours);
+      sorted.forEach((p, i) => this.put(mesh, i, p, scale(p), { y: p.y ?? 0 }));
+      const fixed = sorted.filter((p) => !p.group).length;
+      this.finish(mesh, fixed);
+      this.scene.add(mesh);
+      this.props.push({ mesh, fixed, beach: sorted.length - fixed });
+    };
+    const pick = (k: PropModel) => byModel.get(k) ?? [];
+    const lanternMaterial = toon(this.lanternGlow, '#ffffff', true);
+    const trees = (list: Prop[], trunk: THREE.BufferGeometry, canopy: THREE.BufferGeometry) => {
+      if (!list.length) return;
+      add(list, trunk, toon(undefined, '#ffffff', true), false);
+      const plain = list.filter((p) => !p.lights);
+      const lit = list.filter((p) => p.lights);
+      if (plain.length) add(plain, canopy, toon());
+      if (lit.length) {
+        add(lit, canopy.clone(), toon(this.treeGlow));
+        this.litTrees.push({ mesh: this.props.at(-1)!.mesh, day: lit.map((p) => p.colour), night: lit.map((p) => p.lights!) });
+      }
+    };
+    trees(pick('tree'), tree.trunk(), tree.canopy());
+    trees(pick('palm'), palm.trunk(), palm.leaves());
+    if (pick('lantern').length) add(pick('lantern'), lantern(), lanternMaterial);
+    if (pick('bulb').length) add(pick('bulb'), bulb(), toon(this.lanternGlow));
+    if (pick('vending').length) {
+      add(pick('vending'), vending.body(), toon());
+      add(pick('vending'), vending.panel(), this.panelMat, false);
+    }
+    if (pick('storeglow').length) add(pick('storeglow'), pool(), this.pools.store, false);
+    if (pick('hawker').length) add(pick('hawker'), hawker(), toon(undefined, '#ffffff', true));
+    if (pick('cafe').length) add(pick('cafe'), cafe(), toon(undefined, '#ffffff', true));
+    if (pick('watertower').length) add(pick('watertower'), waterTower(), toon(undefined, '#ffffff', true));
+    if (pick('cart').length) add(pick('cart'), cart(), toon(undefined, '#ffffff', true));
+    if (pick('parasol').length) add(pick('parasol'), parasol(), toon(undefined, '#ffffff', true));
+    if (pick('towel').length) add(pick('towel'), towel(), toon());
+  }
+
+  /** Lng/lat to local metres: x east, z south (web-mercator maths inlined: this runs thousands of times a frame). */
   private local(lng: number, lat: number): { x: number; z: number } {
     const mx = (180 + lng) / 360;
     const my = (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))) / 360;
     return { x: (mx - this.origin.x) / this.metre, z: (my - this.origin.y) / this.metre };
   }
 
-  /** Place an instance: position, heading (yaw), uniform scale, optional extra lift/tilt/stretch. */
+  /** Place an instance: position, heading (yaw), scale, optional extra lift/tilt/stretch. */
   private put(
     mesh: THREE.InstancedMesh,
     i: number,
     p: Placed,
     scale: number,
-    extra: { y?: number; roll?: number; sy?: number; sz?: number; dx?: number; ls?: number } = {},
+    extra: { y?: number; roll?: number; sx?: number; sy?: number; sz?: number; dx?: number; dz?: number; ls?: number } = {},
   ): void {
     const { x, z } = this.local(p.lng, p.lat);
     // Lateral offset to the left of travel (heading measured from east, counter-clockwise),
     // widened for toy-sized cars unless the caller already chose the final offset (`ls`).
-    const lat = (p.lateral ?? 0) * (extra.ls ?? Math.min(scale, 2));
+    const lat = (p.lateral ?? 0) * (extra.ls ?? Math.min(scale, 2)) + (extra.dz ?? 0);
     const ex = -Math.sin(p.heading) * lat + Math.cos(p.heading) * (extra.dx ?? 0);
     const en = Math.cos(p.heading) * lat + Math.sin(p.heading) * (extra.dx ?? 0);
     this.v.set(x + ex, extra.y ?? 0, z - en);
     this.q.setFromAxisAngle(this.up, p.heading);
     if (extra.roll) this.q.multiply(this.tilt.setFromAxisAngle(this.xAxis, extra.roll));
     const fade = p.alpha ?? 1;
-    this.s.set(scale * fade, scale * (extra.sy ?? 1) * fade, scale * (extra.sz ?? 1) * fade);
+    this.s.set(scale * (extra.sx ?? 1) * fade, scale * (extra.sy ?? 1) * fade, scale * (extra.sz ?? 1) * fade);
     mesh.setMatrixAt(i, this.tm.compose(this.v, this.q, this.s));
     if (mesh.instanceColor && p.colour) mesh.setColorAt(i, this.c.set(p.colour));
   }
@@ -182,6 +314,7 @@ export class SceneLayer implements CustomLayerInterface {
     if (!this.renderer) return;
     const m = this.m;
     const night = Math.max(0, (f.dark - 0.4) / 0.6);
+    const now = performance.now();
 
     // Light: bright soft day, warm low dusk, cool lavender night.
     this.hemi.color.set(f.dark < 0.5 ? '#ffffff' : '#cfc8ff');
@@ -189,14 +322,30 @@ export class SceneLayer implements CustomLayerInterface {
     this.hemi.intensity = 2.3 - f.dark * 1.3;
     this.sun.intensity = 1.5 * (1 - f.dark);
     this.sun.color.set(f.dark > 0.2 ? '#ffd2b0' : '#ffffff');
-    // Townsfolk glow softly after dark, like little night lights.
+    // Townsfolk glow softly after dark, like little night lights; lanterns light up.
     this.glow.value = 0.75 * night;
+    this.lanternGlow.value = 0.08 + 0.9 * night;
+    this.cabinGlow.value = 0.8 * night;
+    this.treeGlow.value = 0.85 * night;
+    // Festive trees switch from leaves to lights as it gets dark.
+    if (night > 0.35 !== this.litAtNight) {
+      this.litAtNight = night > 0.35;
+      for (const t of this.litTrees) {
+        (this.litAtNight ? t.night : t.day).forEach((c, i) => t.mesh.setColorAt(i, this.c.set(c)));
+        if (t.mesh.instanceColor) t.mesh.instanceColor.needsUpdate = true;
+      }
+    }
     this.carLampMat.opacity = 0.25 + 0.75 * night;
     this.pools.car.opacity = 0.55 * night;
     this.pools.lamp.opacity = 0.7 * night;
+    this.pools.store.opacity = 0.2 + 0.6 * night;
     this.lampLights.bulbs.opacity = 0.25 + 0.75 * night;
     this.lanternMat.opacity = 0.4 + 0.6 * night;
     this.pools.crowd.opacity = 0.35 + 0.35 * night;
+    this.windowMat.color.set(night > 0.3 ? '#ffe3a6' : '#cfe6ff');
+    this.panelMat.color.set(night > 0.3 ? '#ffffff' : '#e3f0ff');
+    // Beach things come out with the beachgoers.
+    for (const p of this.props) if (p.beach) this.finish(p.mesh, p.fixed + Math.round(p.beach * f.beach));
 
     // Cars: moving ones first, then parked ones share the body and cabin meshes.
     const all = [...f.cars.slice(0, MAX.cars), ...f.parked.slice(0, MAX.parked)];
@@ -215,13 +364,15 @@ export class SceneLayer implements CustomLayerInterface {
     this.finish(m.carLamps, moving);
     this.finish(m.carPools, night > 0.05 ? moving : 0);
 
-    // Townsfolk, with benches under sitters and umbrellas over walkers in the rain.
+    // Townsfolk, with benches under sitters, umbrellas in the rain, dogs and balloons.
     let benches = 0;
     let umbrellas = 0;
+    let dogs = 0;
+    let balloons = 0;
     const folkN = Math.min(f.folk.length, MAX.folk);
     for (let i = 0; i < folkN; i++) {
       const p = f.folk[i];
-      const s = f.folkScale;
+      const s = f.folkScale * (p.kid ? 0.68 : 1);
       let y = 0;
       let roll = 0;
       let sy = 1;
@@ -233,8 +384,13 @@ export class SceneLayer implements CustomLayerInterface {
         y = Math.abs(Math.sin(p.phase)) * 0.35 * s;
         heading += Math.sin(p.phase * 0.5) * 0.6;
         sy = 1 + Math.sin(p.phase * 2) * 0.06;
+      } else if (p.pose === 'taichi') {
+        // Slow, flowing turns.
+        heading += Math.sin(p.phase) * 0.5;
+        roll = Math.sin(p.phase * 0.5) * 0.1;
+        sy = 1 - Math.abs(Math.sin(p.phase)) * 0.06;
       } else if (p.pose === 'sit') {
-        y = 0.28 * s;
+        y = (p.bench === false ? 0.05 : 0.28) * s;
         sy = 0.78;
       } else if (p.pose === 'peek') {
         roll = 0.32;
@@ -244,12 +400,32 @@ export class SceneLayer implements CustomLayerInterface {
       const placed = { ...p, heading };
       // The crowd already chose pavement offsets clear of buildings: don't widen them again.
       this.put(m.folk, i, placed, s, { y, roll, sy, ls: 1 });
-      if (p.pose === 'sit') this.put(m.benches, benches++, { ...placed, heading: heading + Math.PI / 2 }, s, { y: 0, ls: 1 });
-      if (f.rain && p.pose !== 'dance') this.put(m.umbrellas, umbrellas++, { ...placed, colour: p.colour }, s, { y, roll: roll * 0.5, ls: 1 });
+      if (p.pose === 'sit' && p.bench !== false) this.put(m.benches, benches++, { ...placed, heading: heading + Math.PI / 2 }, f.folkScale, { y: 0, ls: 1 });
+      if (f.rain && p.pose !== 'dance' && !p.kid) this.put(m.umbrellas, umbrellas++, { ...placed, colour: p.colour }, s, { y, roll: roll * 0.5, ls: 1 });
+      if (p.balloon && balloons < MAX.balloons) {
+        this.put(m.balloons, balloons++, { ...placed, colour: p.balloon }, s, { y: y + Math.sin(now / 700 + i) * 0.08 * s, ls: 1 });
+      }
+      if (p.dog && dogs < MAX.dogs) {
+        // Trotting behind on the lead, or sitting beside them while they stop.
+        const walking = p.pose === 'walk';
+        const hop = walking ? Math.abs(Math.sin(p.phase * 1.3)) * 0.1 * s : 0;
+        this.put(m.dogs, dogs++, { ...p, colour: p.dog }, f.folkScale * 0.95, { y: hop, dx: walking ? -1.1 * f.folkScale : 0.2 * f.folkScale, dz: 0.9 * f.folkScale, ls: 1 });
+      }
     }
-    this.finish(m.folk, folkN);
+
+    // Scooters and their riders.
+    const scooterN = Math.min(f.scooters.length, MAX.scooters);
+    for (let i = 0; i < scooterN; i++) {
+      const sc = f.scooters[i];
+      this.put(m.scooters, i, sc, f.carScale);
+      this.put(m.folk, folkN + i, { ...sc, colour: sc.colour }, f.folkScale * 0.85, { y: 0.35 * f.carScale, sy: 0.85 });
+    }
+    this.finish(m.scooters, scooterN);
+    this.finish(m.folk, folkN + scooterN);
     this.finish(m.benches, benches);
     this.finish(m.umbrellas, umbrellas);
+    this.finish(m.dogs, dogs);
+    this.finish(m.balloons, balloons);
 
     // Birds: bodies always, wings only while flying (flapping).
     let wings = 0;
@@ -264,17 +440,39 @@ export class SceneLayer implements CustomLayerInterface {
     this.finish(m.birds, birdN);
     this.finish(m.wings, wings);
 
+    // Boats in the city's style (bumboats, ferries, houseboats, cruise boats, water taxis).
+    const style = BOATS[this.theme?.boat ?? 'bumboat'];
     const boatN = Math.min(f.boats.length, MAX.boats);
+    const bs = Math.max(1, f.carScale * 0.6);
     for (let i = 0; i < boatN; i++) {
       const b = f.boats[i];
-      const bob = { y: Math.sin(performance.now() / 900 + i) * 0.12 };
-      this.put(m.boatHull, i, b, f.carScale * 0.9, bob);
-      this.put(m.boatCabin, i, b, f.carScale * 0.9, bob);
-      this.put(m.lanterns, i, b, f.carScale * 0.9, bob);
+      const bob = Math.sin(now / 900 + i) * 0.12;
+      const [hx, hy, hz] = style.hull;
+      this.put(m.boatHull, i, b, bs, { y: bob, sx: hx, sy: hy, sz: hz });
+      this.put(m.boatCabin, i, b, bs, { y: bob, sx: style.cabin[0], sy: style.cabin[1], sz: style.cabin[2] });
+      this.put(m.boatRoof, i, { ...b, colour: b.roof }, bs, { y: bob * hy, sx: style.roof[0], sy: style.roof[1], sz: style.roof[2] });
+      this.put(m.lanterns, i, b, bs, { y: bob, sx: hx, sy: hy });
+      this.put(m.boatEyes, i, b, bs, { y: bob });
     }
     this.finish(m.boatHull, boatN);
     this.finish(m.boatCabin, boatN);
+    this.finish(m.boatRoof, boatN);
     this.finish(m.lanterns, boatN);
+    this.finish(m.boatEyes, this.theme?.boat === 'bumboat' ? boatN : 0);
+
+    // Trains.
+    const carN = Math.min(f.carriages.length, MAX.carriages);
+    const body = this.theme?.train.body ?? '#eeeeee';
+    const stripe = this.theme?.train.stripe ?? '#a9b8ff';
+    for (let i = 0; i < carN; i++) {
+      const c = f.carriages[i];
+      this.put(m.trainBody, i, { ...c, colour: body }, 0.9);
+      this.put(m.trainStripe, i, { ...c, colour: stripe }, 0.9);
+      this.put(m.trainWindows, i, c, 0.9);
+    }
+    this.finish(m.trainBody, carN);
+    this.finish(m.trainStripe, carN);
+    this.finish(m.trainWindows, carN);
 
     const lampN = Math.min(f.lamps.length, MAX.lamps);
     const lampScale = Math.max(1, f.carScale * 0.7);

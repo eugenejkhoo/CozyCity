@@ -53,24 +53,30 @@ describe('typical hours', () => {
   });
 });
 
-// A street with a footpath beside it and a busy main road (200 m) between two junctions.
+// A street with a footpath beside it and a trunk road (200 m) between two junctions.
 const D = 0.0009; // ~100 m
 const town: Line[] = [
-  { cls: 'primary', coords: [[103.85, 1.29], [103.85 + 2 * D, 1.29]] }, // 200 m: never walked along
-  { cls: 'primary', coords: [[103.85 + 2 * D, 1.29], [103.85 + 2 * D, 1.29 + 0.0002]] }, // 22 m: a crossing
+  { cls: 'trunk', coords: [[103.85, 1.29], [103.85 + 2 * D, 1.29]] }, // 200 m: never walked along
+  { cls: 'trunk', coords: [[103.85 + 2 * D, 1.29], [103.85 + 2 * D, 1.29 + 0.0002]] }, // 22 m: a crossing
   { cls: 'minor', coords: [[103.85, 1.29 + 0.0002], [103.85 + D, 1.29 + 0.0002], [103.85 + 2 * D, 1.29 + 0.0002]] },
   { cls: 'path', coords: [[103.85, 1.29], [103.85, 1.29 + 0.0002]] },
 ];
 
 describe('walking', () => {
   const g = RoadGraph.build(town);
-  it('never walks along main roads, but crosses them at junctions', () => {
-    const long = g.edges.find((e) => e.cls === 'primary' && e.len > 100)!;
-    const crossing = g.edges.find((e) => e.cls === 'primary' && e.len < 25)!;
+  it('never walks along trunk roads, but crosses them at junctions', () => {
+    const long = g.edges.find((e) => e.cls === 'trunk' && e.len > 100)!;
+    const crossing = g.edges.find((e) => e.cls === 'trunk' && e.len < 25)!;
     expect(walkCost(long)).toBe(Infinity);
     expect(walkable(crossing)).toBe(true);
+    expect(walkCost({ ...long, cls: 'motorway' })).toBe(Infinity);
   });
-  it('routes along the side street instead of the main road', () => {
+  it('walks the pavements of ordinary streets, preferring quieter ones', () => {
+    const street = { a: 0, b: 1, len: 200 };
+    expect(walkCost({ ...street, cls: 'secondary' })).toBeLessThan(Infinity);
+    expect(walkCost({ ...street, cls: 'secondary' })).toBeGreaterThan(walkCost({ ...street, cls: 'minor' }));
+  });
+  it('routes along the side street instead of the trunk road', () => {
     const start = g.nodes.findIndex((n) => n.lng === 103.85 && n.lat === 1.29);
     const end = g.nodes.findIndex((n) => Math.abs(n.lng - (103.85 + 2 * D)) < 1e-9 && n.lat === 1.29);
     const path = route(g, start, end)!;

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Cozy City</title>
-    <meta name="description" content="A cozy simulation of real cities to keep open while you work: little cars, wandering people, real weather and time, and a soft soundscape." />
+    <meta name="description" content="Cozy little dioramas of real neighbourhoods in Singapore, Tokyo, Sydney, New York and Shanghai: townsfolk, traffic, festivals, real weather and time, and a soft generated soundscape." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
   </head>
@@ -14,12 +14,16 @@
       <canvas id="sim" aria-hidden="true"></canvas>
       <div id="tint" aria-hidden="true"></div>
       <div id="vignette" aria-hidden="true"></div>
+      <div id="curtain" class="up" aria-live="polite"><span id="curtain-text">Setting up…</span></div>
     </div>
 
     <section id="info" class="glass ui" aria-live="polite">
-      <b id="place">Singapore</b>
+      <b id="place">Cozy City</b>
+      <span id="city"></span>
       <span id="clock">--:--</span>
       <span id="sky">Loading weather…</span>
+      <span id="festival" hidden></span>
+      <button id="lapse-stop" class="chip" hidden>Stop watching</button>
     </section>
 
     <nav id="dock" class="glass ui" aria-label="Controls">
@@ -37,12 +41,12 @@
     <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <div class="card glass">
         <h1 id="welcome-title">Cozy City</h1>
-        <p>Real streets, little lives. Leave it open while you work and let the city hum along beside you.</p>
+        <p>Little dioramas of real neighbourhoods. Leave one open while you work and let it hum along beside you.</p>
         <div class="row">
           <button id="enter-sound" class="primary">Enter with sound</button>
           <button id="enter-quiet">Enter quietly</button>
         </div>
-        <small>Time of day and weather follow the real place. Everyone you see is simulated.</small>
+        <small>Time, weather and festivals follow the real place. Everyone you see is simulated.</small>
       </div>
     </div>
 

@@ -1,31 +1,38 @@
 /**
- * Runs the little world: reads roads, places, parks and rivers from the map
- * tiles in view, decides how busy everything is for the local time, moves
- * cars, people, birds and boats, and hands their positions to the 3D layer.
- * The 2D canvas is now only for rain and snow.
+ * Runs one neighbourhood: built once when you arrive (roads, places,
+ * buildings, parks, water, rail and the city's cultural props), then
+ * simulated every frame however you zoom and pan. Nothing is rebuilt while
+ * you look around, so nobody vanishes and reappears.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import { ActivityField, Birds, Boats, Footprints, lampPositions, parkedCars, type Lamp, type ParkedCar } from './life/ambient.ts';
+import { buildAreaData, type AreaData } from './area/data.ts';
+import { fetchArea } from './area/tiles.ts';
+import type { Area, City } from './cities.ts';
+import { festivals, treeLook, type Festival } from './culture/calendar.ts';
+import { makeProps, ringArea } from './culture/props.ts';
+import { THEMES, type Accent, type Theme } from './culture/themes.ts';
+import { ActivityField, Birds, Boats, Footprints, Harbour, inPolygon, lampPositions, offset, parkedCars, pointInRing, randomInRing, type Lamp, type ParkedCar } from './life/ambient.ts';
 import { Crowd } from './life/crowd.ts';
-import { toPlace, type Category, type Place } from './life/places.ts';
+import { NodeIndex } from './life/path.ts';
+import type { Category, Place } from './life/places.ts';
 import { activity, streetLife, traffic, type Moment } from './life/schedule.ts';
-import { CAR_COLOURS, PEOPLE_COLOURS } from './palette.ts';
+import { railRuns, Trains } from './life/trains.ts';
+import { buildingUses, windowLevels, type Use } from './life/windows.ts';
+import { setWindows, showArea, toyHeight, WINDOW_LEVELS } from './map.ts';
+import { PEOPLE_COLOURS } from './palette.ts';
 import { metresPerPixel, Precipitation } from './render.ts';
 import { SceneLayer, type Glow } from './scene/layer.ts';
-import { drivesOnLeft, locate, RoadGraph, seeded, spawn, step, type Agent, type Line } from './sim.ts';
+import { drivesOnLeft, locate, metres, RoadGraph, seeded, spawn, step, type Agent } from './sim.ts';
 
-/** Below this zoom the city is a quiet overview with crowd glows only. */
-const MIN_ZOOM = 12.5;
-/** People, birds and benches appear when zoomed in close enough to see them. */
-const PEOPLE_ZOOM = 15.6;
-const LAMP_ZOOM = 15;
-const MAX_CARS = 300;
-const MAX_PEOPLE = 450;
-/** People per unit of place weight at full activity. */
-const PER_WEIGHT = 0.7;
-const SMALL_ROADS = new Set(['service', 'track', 'path', 'pedestrian']);
+/** Below this zoom busy places show as soft glows. */
+const GLOW_ZOOM = 16.2;
+const MAX_CARS = 320;
+const MAX_PEOPLE = 800;
+/** Visits per unit of place weight at full activity (about a third come with company). */
+const PER_WEIGHT = 0.55;
 /** Toy figures are drawn bigger than life, so their pavements sit further from the road's centre. */
 const FOLK_KERB = 2;
+const TILES = 'https://tiles.openfreemap.org/planet';
 
 /** Glow colour by the kind of place that's busiest in a spot. */
 const GLOW: Partial<Record<Category, string>> = {
@@ -37,6 +44,8 @@ const GLOW: Partial<Record<Category, string>> = {
   shop: '#c59bff',
   zoo: '#8fe3a0',
   park: '#8fe3a0',
+  beach: '#ffe08a',
+  plaza: '#ff9fb2',
   attraction: '#7cc6fe',
   museum: '#7cc6fe',
   office: '#9fb4ff',
@@ -48,23 +57,56 @@ export interface Env {
   precipitation: 'rain' | 'snow' | 'none';
   intensity: number;
   moment: Moment;
+  /** Time-lapse speed (1 = real time). */
+  pace: number;
 }
 
-type Ring = [number, number][];
+/** What's on screen, for the sound: 0 … 1 each. */
+export interface ViewMix {
+  traffic: number;
+  people: number;
+  nature: number;
+  water: number;
+  beach: number;
+  nightlife: number;
+  hawker: number;
+  trains: number;
+  boats: number;
+}
+
+let tileTemplate: Promise<string> | null = null;
+/** The current tile set's URL template, from OpenFreeMap's TileJSON. */
+function template(): Promise<string> {
+  tileTemplate ??= fetch(TILES)
+    .then((r) => r.json())
+    .then((j: { tiles: string[] }) => j.tiles[0]);
+  return tileTemplate;
+}
 
 export class World {
   readonly layer = new SceneLayer();
+  /** Building footprints (kept for debugging from the console). */
+  footprints = new Footprints([]);
+  area: Area | null = null;
+  theme: Theme = THEMES.singapore;
+  festivals: Festival[] = [];
+  /** The city's sound accents that fit the season (no cicadas in winter). */
+  accents: Accent[] = [];
+  private data: AreaData | null = null;
   private graph = RoadGraph.build([]);
   private cars: Agent[] = [];
+  private scooters: Agent[] = [];
+  private carColours: string[] = [];
   private crowd: Crowd | null = null;
   private birds: Birds | null = null;
   private boats: Boats | null = null;
+  private harbour: Harbour | null = null;
+  private trains: Trains | null = null;
   private lamps: Lamp[] = [];
   private places: Place[] = [];
   private lots: Place[] = [];
-  /** Building footprints in view (kept for debugging from the console). */
-  footprints = new Footprints([]);
   private parked: ParkedCar[] = [];
+  private uses: Use[] = [];
   private act: number[] = [];
   private field = new ActivityField();
   private carEdges: { ids: number[]; cum: number[] } = { ids: [], cum: [] };
@@ -72,12 +114,18 @@ export class World {
   private rain = new Precipitation();
   private ctx: CanvasRenderingContext2D;
   private left = false;
-  private builtAt = { lng: 0, lat: 0, zoom: -1 };
   private dpr = Math.min(2, window.devicePixelRatio || 1);
   private sinceRetarget = Infinity;
   private lastMomentKey = '';
+  private windowKey = '';
   private wantCars = 0;
-  /** Last counts, for the sound (busier streets, more traffic hum and murmur). */
+  private beachOut = 0;
+  /** Local month (0 … 11) of the visit, for beach seasons. */
+  private month = 0;
+  private waterShare = 0;
+  private sinceView = Infinity;
+  /** Last counts, for the sound. */
+  view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
   stats = { cars: 0, people: 0 };
 
   constructor(
@@ -102,102 +150,132 @@ export class World {
     this.canvas.style.height = `${h}px`;
   }
 
-  /** Re-read the map when the view has moved enough. */
-  refresh(force = false): void {
-    const c = this.map.getCenter();
-    const zoom = this.map.getZoom();
-    const moved = Math.hypot(c.lng - this.builtAt.lng, c.lat - this.builtAt.lat) / (360 / 2 ** zoom);
-    if (!force && moved < 0.25 && Math.abs(zoom - this.builtAt.zoom) < 0.6) return;
-    this.builtAt = { lng: c.lng, lat: c.lat, zoom };
-    this.left = drivesOnLeft(c.lng, c.lat);
-    this.layer.setOrigin(c.lng, c.lat);
-    this.sinceRetarget = Infinity;
+  /** Fetch a neighbourhood's map data and build its little world. `date`: local date (UTC fields). */
+  async load(city: City, area: Area, date: Date): Promise<void> {
+    const features = await fetchArea(await template(), area.lng, area.lat, area.radius + 150);
+    this.build(city, area, buildAreaData(features, area), date);
+  }
 
-    const b = this.map.getBounds();
-    const padX = (b.getEast() - b.getWest()) * 0.25;
-    const padY = (b.getNorth() - b.getSouth()) * 0.25;
-    const inView = ([lng, lat]: number[]) =>
-      lng > b.getWest() - padX && lng < b.getEast() + padX && lat > b.getSouth() - padY && lat < b.getNorth() + padY;
-    const query = (sourceLayer: string) => this.map.querySourceFeatures('openmaptiles', { sourceLayer });
+  private build(city: City, area: Area, data: AreaData, date: Date): void {
+    const theme = THEMES[city.theme];
+    this.area = area;
+    this.theme = theme;
+    this.data = data;
+    this.rand = seeded(7 + area.id.length * 31);
+    const centre = { lng: area.lng, lat: area.lat };
+    this.left = drivesOnLeft(area.lng, area.lat);
+    this.graph = RoadGraph.build(data.roads);
+    this.footprints = new Footprints(data.buildings.map((b) => b.ring));
+    const fp = this.footprints;
+    const outdoors = (lng: number, lat: number) => !fp.indoors(lng, lat);
+    const wet = (lng: number, lat: number) => data.water.some((w) => inPolygon(lng, lat, w));
 
-    // Places (points of interest), de-duplicated across overlapping tiles.
-    const seen = new Set<string>();
-    this.places = [];
-    this.lots = [];
-    for (const f of query('poi')) {
-      if (f.geometry.type !== 'Point') continue;
-      const [lng, lat] = f.geometry.coordinates;
-      if (!inView([lng, lat])) continue;
-      const place = toPlace(lng, lat, String(f.properties.class ?? ''), String(f.properties.subclass ?? ''));
-      if (!place) continue;
-      const key = `${place.category}:${lng.toFixed(5)}:${lat.toFixed(5)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      (place.category === 'parking' ? this.lots : this.places).push(place);
-    }
+    // Places: the map's, plus beaches and (in Shanghai) plazas for dancing and tai chi.
+    this.places = [...data.places, ...this.extraPlaces(data, theme, outdoors)];
+    this.lots = data.lots.filter((l) => outdoors(l.lng, l.lat));
+    this.uses = buildingUses(data.buildings.length, data.places, (lng, lat) => fp.which(lng, lat));
 
-    if (zoom < MIN_ZOOM) {
-      this.graph = RoadGraph.build([]);
-      this.cars = [];
-      this.crowd = this.birds = this.boats = null;
-      this.lamps = [];
-      return;
-    }
-
-    const lines: Line[] = [];
-    for (const f of query('transportation')) {
-      const cls = String(f.properties.class ?? '');
-      if (f.properties.brunnel === 'tunnel' || (zoom < 15 && SMALL_ROADS.has(cls))) continue;
-      const g = f.geometry;
-      const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-      // Footpaths are tagged class "path" with subclass footway, pedestrian, steps…
-      for (const coords of parts) if (coords.some(inView)) lines.push({ cls, coords: coords as [number, number][] });
-    }
-    this.graph = RoadGraph.build(lines);
+    const sandNear = (p: Place) => {
+      for (let i = 0; i < 25; i++) {
+        const a = this.rand() * Math.PI * 2;
+        const at = offset(p.lng, p.lat, Math.cos(a) * this.rand() * 90, Math.sin(a) * this.rand() * 90);
+        if (data.sand.some((r) => pointInRing(at.lng, at.lat, r)) && !wet(at.lng, at.lat)) return at;
+      }
+      return null;
+    };
+    this.crowd = new Crowd(this.graph, this.places, PEOPLE_COLOURS, this.rand, { outdoors, kerb: FOLK_KERB, scatter: sandNear });
+    this.birds = new Birds(data.parks, this.rand);
+    const riverLength = data.rivers.reduce((a, l) => a + l.slice(1).reduce((s, p, i) => s + metres({ lng: p[0], lat: p[1] }, { lng: l[i][0], lat: l[i][1] }), 0), 0);
+    this.boats = riverLength > 300 ? new Boats(data.rivers, this.rand, theme.boatColours.hull) : null;
+    this.waterShare = this.share((lng, lat) => wet(lng, lat));
+    this.harbour = !this.boats && this.waterShare > 0.06 ? new Harbour(data.water, centre, area.radius, this.rand, theme.boatColours.hull) : null;
+    this.trains = new Trains(railRuns(data.rails), this.rand);
+    this.lamps = lampPositions(this.graph, centre, 35, 1500);
     this.cars = [];
+    this.scooters = [];
+    const taxis = theme.taxi ? Array(Math.round((theme.cars.length * theme.taxi.share) / (1 - theme.taxi.share))).fill(theme.taxi.colour) : [];
+    this.carColours = [...theme.cars, ...taxis];
 
-    const outer = (g: GeoJSON.Geometry): Ring[] =>
-      (g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map((p) => p[0]) : []) as Ring[];
-    // Green spaces for birds: parks, plus grass and woods (city parks are often only land cover).
-    const parks: Ring[] = [];
-    const green = [
-      ...query('park'),
-      ...query('landcover').filter((f) => ['grass', 'wood'].includes(String(f.properties.class))),
-      ...query('landuse').filter((f) => ['park', 'garden', 'grass', 'recreation_ground'].includes(String(f.properties.class))),
-    ];
-    for (const f of green) for (const r of outer(f.geometry)) if (r.length > 3 && r.some(inView)) parks.push(r);
-    // Footprints, so crowds gather outdoors where they can be seen.
-    const footprints = new Footprints(query('building').flatMap((f) => outer(f.geometry)).filter((r) => r.some(inView)));
-    this.footprints = footprints;
-    const rivers: Ring[] = [];
-    for (const f of query('waterway')) {
-      const cls = String(f.properties.class ?? '');
-      if (!['river', 'canal'].includes(cls) || f.properties.brunnel === 'tunnel') continue;
-      const g = f.geometry;
-      const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-      for (const coords of parts) if (coords.some(inView)) rivers.push(coords as Ring);
+    this.month = date.getUTCMonth();
+    // Insects follow the season: cicadas in high summer, crickets from summer into autumn (always, in the tropics).
+    const m = city.south ? (this.month + 6) % 12 : this.month;
+    const tropical = Math.abs(area.lat) < 23.5;
+    this.accents = theme.accents.filter((a) => (a === 'cicadas' ? tropical || (m >= 5 && m <= 8) : a === 'crickets' ? tropical || (m >= 4 && m <= 9) : true));
+    this.festivals = festivals(city.theme, area, date);
+    const props = makeProps({ area, data, graph: this.graph, footprints: fp, theme, trees: treeLook(city.theme, date), festivals: this.festivals, toyHeight });
+    this.layer.setOrigin(area.lng, area.lat);
+    this.layer.setTheme(theme);
+    this.layer.setProps(props);
+    showArea(this.map, area, data.buildings, theme);
+    this.sinceRetarget = Infinity;
+    this.windowKey = '';
+    this.lastMomentKey = '';
+  }
+
+  /** Beaches (spots on the sand) and, where the city has the custom, plazas in its parks. */
+  private extraPlaces(data: AreaData, theme: Theme, outdoors: (lng: number, lat: number) => boolean): Place[] {
+    const out: Place[] = [];
+    const rand = seeded(5);
+    for (const ring of data.sand) {
+      const n = Math.min(10, Math.floor(ringArea(ring) / 2000));
+      for (let i = 0; i < n; i++) {
+        const p = randomInRing(ring, rand);
+        if (p) out.push({ ...p, category: 'beach', weight: 16 });
+      }
     }
+    if (theme.plazas) {
+      // A clear patch of park beside a path, where people can gather.
+      const paths = new NodeIndex(this.graph);
+      const parks = data.parks.filter((r) => ringArea(r) > 2000).sort((a, b) => ringArea(b) - ringArea(a)).slice(0, 5);
+      for (const ring of parks) {
+        for (let i = 0; i < 30; i++) {
+          const p = randomInRing(ring, rand);
+          if (!p || !outdoors(p.lng, p.lat) || metres(p, { lng: this.area!.lng, lat: this.area!.lat }) > this.area!.radius) continue;
+          const near = paths.nearest(p.lng, p.lat, 1);
+          if (near !== null && metres(p, this.graph.nodes[near]) < 30) {
+            out.push({ ...p, category: 'plaza', weight: 36 });
+            break;
+          }
+        }
+      }
+    }
+    return out;
+  }
 
-    // Car parks inside buildings (multi-storey) keep their cars out of sight.
-    this.lots = this.lots.filter((l) => !footprints.indoors(l.lng, l.lat));
-    const close = zoom >= PEOPLE_ZOOM;
-    const outdoors = (lng: number, lat: number) => !footprints.indoors(lng, lat);
-    this.crowd = close ? new Crowd(this.graph, this.places, PEOPLE_COLOURS, this.rand, outdoors, FOLK_KERB) : null;
-    this.birds = close ? new Birds(parks, this.rand) : null;
-    this.boats = zoom >= 14 ? new Boats(rivers, this.rand) : null;
-    this.lamps = zoom >= LAMP_ZOOM ? lampPositions(this.graph, c) : [];
+  /** Share of the circle covered by something (sampled on a grid). */
+  private share(test: (lng: number, lat: number) => boolean, bounds?: { w: number; s: number; e: number; n: number }): number {
+    const a = this.area;
+    if (!a) return 0;
+    const k = 111_320 * Math.cos((a.lat * Math.PI) / 180);
+    const b = bounds ?? { w: a.lng - a.radius / k, e: a.lng + a.radius / k, s: a.lat - a.radius / 110_540, n: a.lat + a.radius / 110_540 };
+    let hit = 0;
+    let n = 0;
+    for (let i = 0; i <= 6; i++) {
+      for (let j = 0; j <= 6; j++) {
+        const lng = b.w + ((b.e - b.w) * i) / 6;
+        const lat = b.s + ((b.n - b.s) * j) / 6;
+        if (metres({ lng, lat }, a) > a.radius) continue;
+        n++;
+        if (test(lng, lat)) hit++;
+      }
+    }
+    return n ? hit / n : 0;
   }
 
   /** Recompute how busy every place is, and what that means for people, cars and car parks. */
   private retarget(m: Moment, dark: number): void {
-    this.act = this.places.map((p) => activity(p.category, m));
+    // Beaches follow the season too (southern summer is November to March).
+    const month = this.month;
+    const summer = this.area && this.area.lat < 0 ? [10, 11, 0, 1, 2].includes(month) : [5, 6, 7, 8].includes(month);
+    this.act = this.places.map((p) => activity(p.category, m) * (p.category === 'beach' ? (summer ? 1 : 0.35) : 1));
     this.field.build(this.places, this.act);
-    const zoom = this.map.getZoom();
-
     if (this.crowd) {
       const walkKm = this.graph.length('person') / 1000;
-      this.crowd.setTargets(this.act, PER_WEIGHT, MAX_PEOPLE, Math.round(walkKm * 5 * streetLife(m)));
+      this.crowd.hour = m.hour;
+      this.crowd.setTargets(this.act, PER_WEIGHT, MAX_PEOPLE, Math.round(walkKm * 4 * streetLife(m)));
     }
+    const beach = this.places.map((p, i) => (p.category === 'beach' ? this.act[i] : 0)).reduce((a, b) => Math.max(a, b), 0);
+    this.beachOut = m.wet > 0.2 || dark > 0.6 ? 0 : beach;
 
     // Roads near busy places get more of the traffic.
     const ids: number[] = [];
@@ -209,17 +287,21 @@ export class World {
       cum.push((cum.at(-1) ?? 0) + e.len * (1 + 2 * this.field.at(mid.lng, mid.lat)));
     });
     this.carEdges = { ids, cum };
-    const carsPerKm = zoom >= 16 ? 5 : zoom >= 15 ? 3.5 : zoom >= 14 ? 2.2 : 1.2;
-    this.wantCars = Math.min(MAX_CARS, Math.round((this.graph.length('car') / 1000) * carsPerKm * (0.12 + 0.88 * traffic(m))));
+    this.wantCars = Math.min(MAX_CARS, Math.round((this.graph.length('car') / 1000) * 4 * (0.12 + 0.88 * traffic(m))));
 
     // Car parks fill with whatever is busy nearby (zoo by day, bars by night).
-    this.parked = zoom >= 15 ? parkedCars(this.lots, (i) => 0.06 + this.field.raw(this.lots[i].lng, this.lots[i].lat) / 25, CAR_COLOURS) : [];
+    this.parked = parkedCars(this.lots, (i) => 0.06 + this.field.raw(this.lots[i].lng, this.lots[i].lat) / 25, this.carColours);
 
     if (this.birds) {
       const daylight = Math.max(0, 1 - dark * 1.6);
-      this.birds.setCount(Math.round(Math.min(160, 8 * this.birds.parkCount) * daylight * (1 - 0.7 * m.wet)));
+      this.birds.setCount(Math.round(Math.min(220, 8 * this.birds.parkCount) * daylight * (1 - 0.7 * m.wet)));
     }
-    if (this.boats) this.boats.setCount(Math.min(24, Math.round((this.boats.length() / 300) * (dark > 0.7 ? 0.6 : 1))));
+    const nightBoats = dark > 0.7 ? 0.6 : 1;
+    if (this.boats) this.boats.setCount(Math.min(16, Math.round((this.boats.length() / 250) * nightBoats)));
+    if (this.harbour) this.harbour.setCount(Math.round(Math.min(14, this.waterShare * 30) * nightBoats));
+    // Trains run from early morning to around midnight.
+    const hour = m.hour % 24;
+    this.trains?.setCount(hour > 0.5 && hour < 5 ? 0 : Math.min(4, (this.trains?.runs.length ?? 0) + 1));
   }
 
   private pickCarEdge(): number | undefined {
@@ -236,89 +318,157 @@ export class World {
     return ids[lo];
   }
 
+  /** Keep a list of road agents near a target size: a few join or leave each frame. */
+  private ease(list: Agent[], want: number, colours: string[], pace: number): void {
+    for (let i = 0; i < 3 && list.length < want; i++) {
+      const ag = spawn(this.graph, 'car', colours, this.rand, this.pickCarEdge());
+      if (ag) list.push(ag);
+    }
+    if (list.length > want) list.splice(0, Math.min(list.length - want, Math.ceil(pace)));
+  }
+
   frame(dt: number, env: Env): void {
     const { ctx, canvas, dpr } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const w = canvas.width / dpr;
     const h = canvas.height / dpr;
     ctx.clearRect(0, 0, w, h);
+    if (!this.area || !this.crowd) return;
+    const m = env.moment;
 
     // Retarget every few seconds, or at once when the time or weather changes.
-    const key = `${Math.floor(env.moment.hour * 4)}:${env.moment.weekday}:${env.moment.wet.toFixed(1)}`;
-    this.sinceRetarget += dt;
+    const key = `${Math.floor(m.hour * 4)}:${m.weekday}:${m.wet.toFixed(1)}`;
+    this.sinceRetarget += dt * env.pace;
     if (this.sinceRetarget > 4 || key !== this.lastMomentKey) {
       this.sinceRetarget = 0;
       this.lastMomentKey = key;
-      this.retarget(env.moment, env.dark);
+      this.retarget(m, env.dark);
+    }
+    // Lit windows change every half hour.
+    const wkey = `${Math.floor(m.hour * 2)}:${m.weekday}`;
+    if (wkey !== this.windowKey) {
+      this.windowKey = wkey;
+      setWindows(this.map, windowLevels(this.uses, m, WINDOW_LEVELS));
     }
 
-    // Ease car numbers towards the target: a few join or leave each frame.
-    for (let i = 0; i < 3 && this.cars.length < this.wantCars; i++) {
-      const ag = spawn(this.graph, 'car', CAR_COLOURS, this.rand, this.pickCarEdge());
-      if (ag) this.cars.push(ag);
-    }
-    if (this.cars.length > this.wantCars) this.cars.splice(0, 1);
+    const scooterShare = this.theme.scooters;
+    this.ease(this.cars, Math.round(this.wantCars * (1 - scooterShare)), this.carColours, env.pace);
+    this.ease(this.scooters, Math.round(this.wantCars * scooterShare), PEOPLE_COLOURS, env.pace);
     if (this.cars.length) step(this.graph, this.cars, dt, this.rand);
-    this.crowd?.step(dt);
+    if (this.scooters.length) step(this.graph, this.scooters, dt, this.rand);
+    this.crowd.setPace(env.pace);
+    this.crowd.step(dt);
     this.birds?.step(dt, this.birds.birds.length);
     this.boats?.step(dt);
+    this.harbour?.step(dt);
+    this.trains?.step(dt);
 
     const zoom = this.map.getZoom();
     const centre = this.map.getCenter();
     const mpp = metresPerPixel(centre.lat, zoom);
-    // Toy scale: at least ~16 px long cars and ~20 px tall folk; folk are chunky, about car height.
-    const carScale = Math.max(1.8, (16 * mpp) / 4.2);
-    const folkScale = Math.min(5, Math.max(2.6, (20 * mpp) / 2.1));
+    // Toy scale: things stay readable when zoomed out, and come back to near life size close up.
+    const carScale = Math.min(4, Math.max(1.2, (16 * mpp) / 4.2));
+    const folkScale = Math.min(3.6, Math.max(1.25, (20 * mpp) / 2));
     const side = this.left ? 1 : -1;
 
-    const cars = this.cars.map((ag) => {
-      const p = locate(this.graph, ag);
-      const k = Math.cos((p.from.lat * Math.PI) / 180);
-      const heading = Math.atan2(p.to.lat - p.from.lat, (p.to.lng - p.from.lng) * k);
-      return { lng: p.lng, lat: p.lat, heading, lateral: 1.6 * side, colour: ag.colour, alpha: ag.alpha };
-    });
-    const folk = this.crowd ? this.crowd.people.map((p) => this.crowd!.view(p)) : [];
-    const birds = this.birds
-      ? this.birds.birds.map((b) => ({ lng: b.lng, lat: b.lat, heading: b.heading, alt: b.alt, flying: b.state !== 'ground', phase: b.phase, colour: b.colour, alpha: b.alpha }))
-      : [];
-    const boats = this.boats ? this.boats.boats.map((b) => ({ ...this.boats!.view(b), colour: b.colour, alpha: b.alpha })) : [];
+    // Only what's on screen is drawn.
+    const b = this.map.getBounds();
+    const padX = (b.getEast() - b.getWest()) * 0.08;
+    const padY = (b.getNorth() - b.getSouth()) * 0.08;
+    const vw = b.getWest() - padX;
+    const ve = b.getEast() + padX;
+    const vs = b.getSouth() - padY;
+    const vn = b.getNorth() + padY;
+    const seen = (p: { lng: number; lat: number }) => p.lng > vw && p.lng < ve && p.lat > vs && p.lat < vn;
+
+    const road = (list: Agent[], lateral: number) =>
+      list
+        .map((ag) => {
+          const p = locate(this.graph, ag);
+          const k = Math.cos((p.from.lat * Math.PI) / 180);
+          const heading = Math.atan2(p.to.lat - p.from.lat, (p.to.lng - p.from.lng) * k);
+          return { lng: p.lng, lat: p.lat, heading, lateral: lateral * side, colour: ag.colour, alpha: ag.alpha };
+        })
+        .filter(seen);
+    const cars = road(this.cars, 1.6);
+    const scooters = road(this.scooters, 2.6);
+    const folk = [];
+    for (const p of this.crowd.people) {
+      const v = this.crowd.view(p);
+      if (!seen(v)) continue;
+      const place = p.goal >= 0 ? this.places[p.goal] : null;
+      // Beachgoers sit on towels and hawker diners on stools: no bench needed.
+      folk.push({ ...v, bench: !(place && (place.category === 'beach' || place.category === 'foodcourt' || place.category === 'cafe')) });
+    }
+    const birds = (this.birds?.birds ?? [])
+      .filter(seen)
+      .map((bd) => ({ lng: bd.lng, lat: bd.lat, heading: bd.heading, alt: bd.alt, flying: bd.state !== 'ground', phase: bd.phase, colour: bd.colour, alpha: bd.alpha }));
+    const roofs = this.theme.boatColours.roof;
+    const boats = [
+      ...(this.boats?.boats ?? []).map((bt, i) => ({ ...this.boats!.view(bt), colour: bt.colour, roof: roofs[i % roofs.length], alpha: bt.alpha })),
+      ...(this.harbour?.boats ?? []).map((bt, i) => ({ lng: bt.lng, lat: bt.lat, heading: bt.heading, colour: bt.colour, roof: roofs[i % roofs.length], alpha: bt.alpha })),
+    ].filter(seen);
+    const carriages = (this.trains?.carriages() ?? []).filter(seen);
 
     // Zoomed out, busy spots glow so you can see where things are happening.
     const glows: Glow[] = [];
-    if (zoom < PEOPLE_ZOOM + 0.6) {
-      const fade = Math.min(1, (PEOPLE_ZOOM + 0.6 - zoom) / 1.2);
+    if (zoom < GLOW_ZOOM) {
+      const fade = Math.min(1, (GLOW_ZOOM - zoom) / 1.2);
       for (const hs of this.field.hotspots(2)) {
-        const colour = GLOW[hs.top] ?? '#ffffff';
-        glows.push({ lng: hs.lng, lat: hs.lat, radius: Math.min(220, 18 * Math.sqrt(hs.sum)) * fade, colour });
+        glows.push({ lng: hs.lng, lat: hs.lat, radius: Math.min(220, 18 * Math.sqrt(hs.sum)) * fade, colour: GLOW[hs.top] ?? '#ffffff' });
       }
     }
 
     this.layer.update({
       cars,
-      parked: this.parked.map((p) => ({ ...p })),
+      scooters,
+      parked: this.parked.filter(seen),
       folk,
       birds,
       boats,
-      lamps: this.lamps,
+      carriages,
+      lamps: this.lamps.filter(seen),
       glows,
       dark: env.dark,
       rain: env.precipitation === 'rain',
+      beach: this.beachOut,
       carScale,
       folkScale,
     });
     this.map.triggerRepaint();
     this.stats = { cars: cars.length, people: folk.length };
 
+    // Twice a second, work out what's on screen for the sound.
+    this.sinceView += dt;
+    if (this.sinceView > 0.5) {
+      this.sinceView = 0;
+      this.view = this.mix({ w: vw, e: ve, s: vs, n: vn }, cars.length, folk.length, carriages.length, boats.length, seen);
+    }
+
     this.rain.update(ctx, w, h, dt, env.precipitation, env.intensity, env.dark, zoom >= 15);
   }
 
-  /** For tests and the info panel: what's busiest in view right now. */
-  busiest(): { category: Category; level: number } | null {
-    let best: { category: Category; level: number } | null = null;
+  private mix(bounds: { w: number; s: number; e: number; n: number }, cars: number, people: number, carriages: number, boats: number, seen: (p: { lng: number; lat: number }) => boolean): ViewMix {
+    const d = this.data!;
+    let night = 0;
+    let food = 0;
     this.places.forEach((p, i) => {
+      if (!seen(p)) return;
       const v = p.weight * (this.act[i] ?? 0);
-      if (!best || v > best.level) best = { category: p.category, level: v };
+      if (p.category === 'nightlife') night += v;
+      if (p.category === 'foodcourt') food += v;
     });
-    return best;
+    const clamp = (x: number) => Math.max(0, Math.min(1, x));
+    return {
+      traffic: clamp(cars / 60),
+      people: clamp(people / 160),
+      nature: clamp(this.share((lng, lat) => d.parks.some((r) => pointInRing(lng, lat, r)), bounds) * 1.6),
+      water: clamp(this.share((lng, lat) => d.water.some((w) => inPolygon(lng, lat, w)), bounds) * 1.8),
+      beach: clamp(this.share((lng, lat) => d.sand.some((r) => pointInRing(lng, lat, r)), bounds) * 3),
+      nightlife: clamp(night / 40),
+      hawker: this.theme.accents.includes('hawker') ? clamp(food / 15) : 0,
+      trains: clamp(carriages / 4),
+      boats: clamp(boats / 3),
+    };
   }
 }

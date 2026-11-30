@@ -15,7 +15,9 @@
     "node": ">=22.13"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^2.0.5",
     "maplibre-gl": "^6.20.0",
+    "pbf": "^4.0.2",
     "three": "^0.187.0"
   },
   "devDependencies": {

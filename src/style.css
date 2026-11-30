@@ -49,6 +49,9 @@ body.focus .ui { opacity: 0; pointer-events: none; transform: translateY(8px); }
   min-width: 190px;
 }
 #info b { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+#city { font-size: 13px; font-weight: 700; color: var(--mute); margin-top: -2px; }
+#festival { font-size: 13px; font-weight: 800; color: var(--accent); }
+#lapse-stop { margin-top: 6px; min-height: 34px; padding: 6px 12px; justify-self: start; }
 #clock { font-size: 15px; font-weight: 700; }
 #sky { font-size: 14px; color: var(--mute); }
 
@@ -84,6 +87,25 @@ body.focus .ui { opacity: 0; pointer-events: none; transform: translateY(8px); }
   padding: 16px;
 }
 #pop h2 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
+#pop h3 { margin: 14px 0 8px; font-size: 13px; font-weight: 800; color: var(--mute); text-transform: uppercase; letter-spacing: 0.06em; }
+#pop { max-height: calc(100vh - 140px); overflow-y: auto; }
+.days { margin-top: 12px; gap: 6px; }
+.days .chip { padding: 6px 10px; min-height: 34px; font-size: 13px; }
+
+#curtain {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #ebe1d1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s;
+  z-index: 2;
+}
+body.night #curtain { background: #1d1f3a; }
+#curtain.up { opacity: 1; pointer-events: auto; }
+#curtain-text { font-weight: 800; font-size: 18px; color: var(--mute); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   border: 1px solid var(--edge);
@@ -156,5 +178,5 @@ body.night .chip { background: rgba(255, 255, 255, 0.06); }
   .maplibregl-ctrl-bottom-right { bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 160px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ui, #welcome, #tint { transition: none; }
+  .ui, #welcome, #tint, #curtain { transition: none; }
 }

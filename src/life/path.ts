@@ -2,20 +2,24 @@
  * Walking: which road pieces people may use, how far they stand from the
  * kerb, a nearest-node index, and A* routing.
  *
- * People walk footpaths, pedestrian streets and the pavements of small roads.
- * Main roads may only be crossed (short pieces at junctions), never walked
- * along, and motorways not at all.
+ * People walk footpaths, pedestrian streets and the pavements of ordinary
+ * streets (preferring quieter ones). Trunk roads and expressways may only be
+ * crossed (short pieces at junctions), never walked along, and motorways not
+ * at all.
  */
 import { metres, type Edge, type RoadGraph } from '../sim.ts';
 
 const FOOT = new Set(['path', 'pedestrian', 'track', 'footway', 'steps']);
 const SMALL = new Set(['minor', 'service']);
-const MAJOR = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
+/** Streets with pavements: walked along, though quieter streets are preferred. */
+const STREET_COST: Record<string, number> = { tertiary: 1.3, secondary: 1.5, primary: 1.8 };
+/** Roads without pavements: crossed at junctions only. */
+const HIGHWAY = new Set(['trunk']);
 /** A main-road piece this short is a crossing at a junction, not a walk along it. */
 export const CROSSING_MAX_M = 25;
 
 /** Half the carriageway width by class (m): pavements sit just beyond it. */
-const HALF_WIDTH: Record<string, number> = {
+export const HALF_WIDTH: Record<string, number> = {
   motorway: 11,
   trunk: 9,
   primary: 8,
@@ -29,7 +33,8 @@ const HALF_WIDTH: Record<string, number> = {
 export function walkCost(e: Edge): number {
   if (FOOT.has(e.cls)) return 1;
   if (SMALL.has(e.cls)) return 1.15;
-  if (MAJOR.has(e.cls) && e.len <= CROSSING_MAX_M) return 3;
+  if (e.cls in STREET_COST) return STREET_COST[e.cls];
+  if (HIGHWAY.has(e.cls) && e.len <= CROSSING_MAX_M) return 3;
   return Infinity;
 }
 
@@ -48,10 +53,10 @@ export class NodeIndex {
     private g: RoadGraph,
     private cell = 0.0006, // ~65 m
     filter: (e: Edge) => boolean = walkable,
-    keep: (lng: number, lat: number) => boolean = () => true,
+    keep: (lng: number, lat: number, id: number) => boolean = () => true,
   ) {
     g.nodes.forEach((n, id) => {
-      if (!n.edges.some((ei) => filter(g.edges[ei])) || !keep(n.lng, n.lat)) return;
+      if (!n.edges.some((ei) => filter(g.edges[ei])) || !keep(n.lng, n.lat, id)) return;
       const key = this.key(n.lng, n.lat);
       const list = this.cells.get(key);
       if (list) list.push(id);
@@ -159,6 +164,34 @@ export function route(g: RoadGraph, start: number, goal: number, maxExpanded = 3
     }
   }
   return null;
+}
+
+/**
+ * Nodes in the largest connected piece of the walking network (leaving out
+ * `blocked` edges). Tiles and covered walkways leave little disconnected
+ * scraps; starting or ending a walk on one would make routes fail.
+ */
+export function mainNetwork(g: RoadGraph, blocked?: ReadonlySet<number>): Set<number> {
+  const comp = new Int32Array(g.nodes.length).fill(-1);
+  let best: number[] = [];
+  for (let s = 0; s < g.nodes.length; s++) {
+    if (comp[s] >= 0 || !g.nodes[s].edges.some((ei) => walkable(g.edges[ei]) && !blocked?.has(ei))) continue;
+    const members = [s];
+    comp[s] = s;
+    for (let k = 0; k < members.length; k++) {
+      for (const ei of g.nodes[members[k]].edges) {
+        const e = g.edges[ei];
+        if (!walkable(e) || blocked?.has(ei)) continue;
+        const next = e.a === members[k] ? e.b : e.a;
+        if (comp[next] < 0) {
+          comp[next] = s;
+          members.push(next);
+        }
+      }
+    }
+    if (members.length > best.length) best = members;
+  }
+  return new Set(best);
 }
 
 /** The edge joining two neighbouring nodes. */

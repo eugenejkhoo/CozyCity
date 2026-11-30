@@ -24,8 +24,8 @@ const ramp = (() => {
  * A toon material whose per-instance colour can also glow (used for townsfolk
  * and lanterns after dark). `glow` is a shared uniform, 0 … 1.
  */
-export function toon(glow?: { value: number }, base = '#ffffff'): THREE.MeshToonMaterial {
-  const m = new THREE.MeshToonMaterial({ color: base, gradientMap: ramp });
+export function toon(glow?: { value: number }, base = '#ffffff', vertexColors = false): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ color: base, gradientMap: ramp, vertexColors });
   if (glow) {
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uGlow = glow;
@@ -87,15 +87,157 @@ export const car = {
   },
 };
 
-/** Townsfolk: a chubby rounded body, a big round head, stubby arms and a tiny sprout. */
+/** Paint every vertex of a geometry one colour (multiplied with the instance colour). */
+function paint(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
+  const c = new THREE.Color(hex);
+  const n = g.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+
+const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map(flat))!;
+
+/**
+ * Townsfolk: a chubby rounded body, a big round head with two dot eyes and
+ * rosy cheeks, stubby arms and a tiny sprout. Faces look along +x (forward).
+ * Vertex colours: white takes the person's colour; eyes stay dark.
+ */
 export function folk(): THREE.BufferGeometry {
   // Modest polygon counts: hundreds of these are drawn at once.
-  const body = at(new THREE.CapsuleGeometry(0.42, 0.36, 4, 10), 0, 0.62, 0);
-  const head = at(new THREE.SphereGeometry(0.46, 12, 9), 0, 1.5, 0);
-  const armL = at(new THREE.SphereGeometry(0.15, 6, 5), 0, 0.86, 0.47);
-  const armR = at(new THREE.SphereGeometry(0.15, 6, 5), 0, 0.86, -0.47);
-  const sprout = at(new THREE.SphereGeometry(0.11, 6, 4).scale(0.7, 1.4, 0.7), 0.04, 2.02, 0);
-  return mergeGeometries([body, head, armL, armR, sprout].map(flat))!;
+  const body = paint(at(new THREE.CapsuleGeometry(0.4, 0.3, 4, 10), 0, 0.58, 0), '#ffffff');
+  const head = paint(at(new THREE.SphereGeometry(0.52, 14, 10), 0, 1.42, 0), '#ffffff');
+  const armL = paint(at(new THREE.SphereGeometry(0.14, 6, 5), 0, 0.82, 0.45), '#ffffff');
+  const armR = paint(at(new THREE.SphereGeometry(0.14, 6, 5), 0, 0.82, -0.45), '#ffffff');
+  const sprout = paint(at(new THREE.SphereGeometry(0.1, 6, 4).scale(0.7, 1.4, 0.7), 0.04, 1.98, 0), '#e9ffe9');
+  const eyeL = paint(at(new THREE.SphereGeometry(0.065, 6, 5), 0.47, 1.48, 0.16), '#2a2238');
+  const eyeR = paint(at(new THREE.SphereGeometry(0.065, 6, 5), 0.47, 1.48, -0.16), '#2a2238');
+  const cheekL = paint(at(new THREE.SphereGeometry(0.075, 6, 4).scale(0.4, 0.7, 1), 0.46, 1.36, 0.29), '#ff9fb2');
+  const cheekR = paint(at(new THREE.SphereGeometry(0.075, 6, 4).scale(0.4, 0.7, 1), 0.46, 1.36, -0.29), '#ff9fb2');
+  return merge([body, head, armL, armR, sprout, eyeL, eyeR, cheekL, cheekR]);
+}
+
+/** A round little dog: body, head, floppy ears, tail; a dark nose. Faces +x. */
+export function dog(): THREE.BufferGeometry {
+  const body = paint(at(new THREE.CapsuleGeometry(0.22, 0.45, 3, 8).rotateZ(Math.PI / 2), 0, 0.42, 0), '#ffffff');
+  const head = paint(at(new THREE.SphereGeometry(0.24, 10, 8), 0.45, 0.62, 0), '#ffffff');
+  const earL = paint(at(new THREE.SphereGeometry(0.09, 6, 4).scale(0.6, 1.4, 0.8), 0.42, 0.66, 0.2), '#d9c7b8');
+  const earR = paint(at(new THREE.SphereGeometry(0.09, 6, 4).scale(0.6, 1.4, 0.8), 0.42, 0.66, -0.2), '#d9c7b8');
+  const nose = paint(at(new THREE.SphereGeometry(0.05, 5, 4), 0.68, 0.62, 0), '#2a2238');
+  const tail = paint(at(new THREE.CylinderGeometry(0.03, 0.05, 0.28, 5).rotateZ(-0.7), -0.45, 0.6, 0), '#ffffff');
+  const legs = [-0.2, 0.2].flatMap((x) => [-0.1, 0.1].map((z) => paint(at(new THREE.CylinderGeometry(0.06, 0.06, 0.25, 5), x, 0.13, z), '#ffffff')));
+  return merge([body, head, earL, earR, nose, tail, ...legs]);
+}
+
+/** A balloon on a string, held at the hand. */
+export function balloon(): THREE.BufferGeometry {
+  const ball = paint(at(new THREE.SphereGeometry(0.32, 10, 8).scale(1, 1.15, 1), 0.1, 3.05, -0.5), '#ffffff');
+  const string = paint(at(new THREE.CylinderGeometry(0.012, 0.012, 1.95, 3), 0.05, 1.8, -0.48), '#f4f0ff');
+  return merge([ball, string]);
+}
+
+export const tree = {
+  trunk: () => paint(at(new THREE.CylinderGeometry(0.18, 0.26, 2.6, 6), 0, 1.3, 0), '#b08968'),
+  /** A soft, slightly lumpy round canopy. */
+  canopy: () => {
+    const main = at(new THREE.IcosahedronGeometry(1.9, 1).scale(1, 0.85, 1), 0, 3.7, 0);
+    const side = at(new THREE.IcosahedronGeometry(1.2, 1), 0.9, 3.2, 0.5);
+    const top = at(new THREE.IcosahedronGeometry(1.1, 1), -0.5, 4.5, -0.3);
+    return merge([main, side, top]);
+  },
+};
+
+export const palm = {
+  trunk: () => paint(at(new THREE.CylinderGeometry(0.14, 0.22, 5.2, 6).rotateZ(0.08), 0.2, 2.6, 0), '#c9a27a'),
+  leaves: () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      parts.push(at(new THREE.ConeGeometry(0.35, 2.6, 4).scale(1, 1, 0.25).rotateZ(Math.PI / 2 + 0.5).rotateY(a), 0.4 + Math.cos(a) * 1.1, 5.1, -Math.sin(a) * 1.1));
+    }
+    return merge(parts);
+  },
+};
+
+/** A paper lantern with darker caps, hanging from y = 0 down (placed at its height). */
+export function lantern(): THREE.BufferGeometry {
+  const body = paint(new THREE.SphereGeometry(0.34, 10, 8).scale(1, 1.25, 1), '#ffffff');
+  const top = paint(at(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 8), 0, 0.42, 0), '#5a3a3a');
+  const bottom = paint(at(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 8), 0, -0.42, 0), '#5a3a3a');
+  return merge([body, top, bottom]);
+}
+
+export const bulb = () => new THREE.SphereGeometry(0.13, 6, 5);
+
+export const vending = {
+  body: () => at(new RoundedBoxGeometry(0.75, 1.85, 1.0, 1, 0.08), 0, 0.93, 0),
+  /** The glowing front (faces +x). */
+  panel: () => at(new THREE.BoxGeometry(0.04, 1.3, 0.8), 0.39, 1.05, 0),
+};
+
+/** A round hawker table with four stools. */
+export function hawker(): THREE.BufferGeometry {
+  const top = paint(at(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 14), 0, 0.76, 0), '#ffffff');
+  const leg = paint(at(new THREE.CylinderGeometry(0.07, 0.12, 0.74, 6), 0, 0.37, 0), '#d8d4e4');
+  const stools = [0, 1, 2, 3].map((i) => {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    return paint(at(new THREE.CylinderGeometry(0.19, 0.17, 0.46, 8), Math.cos(a) * 1.0, 0.23, Math.sin(a) * 1.0), '#ffd6a5');
+  });
+  return merge([top, leg, ...stools]);
+}
+
+/** A little pavement café table with two chairs and a parasol. */
+export function cafe(): THREE.BufferGeometry {
+  const top = paint(at(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 12), 0, 0.74, 0), '#ffffff');
+  const leg = paint(at(new THREE.CylinderGeometry(0.04, 0.06, 0.72, 5), 0, 0.36, 0), '#e6e1ef');
+  const chairs = [-1, 1].map((s) => paint(at(new RoundedBoxGeometry(0.42, 0.45, 0.42, 1, 0.06), 0, 0.23, s * 0.75), '#ffffff'));
+  const pole = paint(at(new THREE.CylinderGeometry(0.03, 0.03, 2.1, 4), 0, 1.05, 0), '#efeaf5');
+  const shade = paint(at(new THREE.ConeGeometry(1.05, 0.42, 10), 0, 2.2, 0), '#ffffff');
+  return merge([top, leg, ...chairs, pole, shade]);
+}
+
+/** A New York rooftop water tower: wooden tank on legs with a pointy hat. */
+export function waterTower(): THREE.BufferGeometry {
+  const tank = paint(at(new THREE.CylinderGeometry(1.3, 1.3, 2.6, 12), 0, 2.6, 0), '#ffffff');
+  const hat = paint(at(new THREE.ConeGeometry(1.45, 1.0, 12), 0, 4.4, 0), '#8a6b55');
+  const bands = [1.9, 3.2].map((y) => paint(at(new THREE.CylinderGeometry(1.33, 1.33, 0.08, 12), 0, y, 0), '#5c4a40'));
+  const legs = [-0.8, 0.8].flatMap((x) => [-0.8, 0.8].map((z) => paint(at(new THREE.CylinderGeometry(0.07, 0.07, 1.3, 4), x, 0.65, z), '#6b5a52')));
+  return merge([tank, hat, ...bands, ...legs]);
+}
+
+/** A food cart with a striped umbrella. */
+export function cart(): THREE.BufferGeometry {
+  const box = paint(at(new RoundedBoxGeometry(1.6, 0.95, 0.9, 1, 0.1), 0, 0.75, 0), '#f4f6fa');
+  const wheels = [-0.55, 0.55].map((x) => paint(at(new THREE.CylinderGeometry(0.22, 0.22, 0.95, 10).rotateX(Math.PI / 2), x, 0.22, 0), '#4a4458'));
+  const pole = paint(at(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 4), 0, 1.9, 0), '#efeaf5');
+  const shade = paint(at(new THREE.ConeGeometry(1.1, 0.45, 8), 0, 2.65, 0), '#ffffff');
+  return merge([box, ...wheels, pole, shade]);
+}
+
+export function parasol(): THREE.BufferGeometry {
+  const pole = paint(at(new THREE.CylinderGeometry(0.03, 0.03, 2.1, 4).rotateZ(0.15), 0, 1.05, 0), '#efeaf5');
+  const shade = paint(at(new THREE.ConeGeometry(1.25, 0.45, 10).rotateZ(0.15), -0.15, 2.15, 0), '#ffffff');
+  return merge([pole, shade]);
+}
+
+export const towel = () => at(new RoundedBoxGeometry(1.8, 0.05, 0.95, 1, 0.02), 0, 0.03, 0);
+
+/** Train carriages: a rounded body, a coloured band, and a strip of windows that glow at night. */
+export const carriage = {
+  body: () => at(new RoundedBoxGeometry(16, 3.2, 2.9, 2, 0.6), 0, 1.9, 0),
+  stripe: () => at(new THREE.BoxGeometry(15.6, 0.32, 2.96), 0, 1.15, 0),
+  windows: () => at(new THREE.BoxGeometry(14.4, 0.8, 2.94), 0, 2.4, 0),
+};
+
+/** Painted eyes on a bumboat's bow, a Singapore River tradition. */
+export function boatEyes(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const z of [-1.31, 1.31]) {
+    parts.push(paint(at(new THREE.CircleGeometry(0.22, 10).rotateY(z > 0 ? 0 : Math.PI), 2.1, 0.55, z), '#ffffff'));
+    parts.push(paint(at(new THREE.CircleGeometry(0.11, 8).rotateY(z > 0 ? 0 : Math.PI), 2.16, 0.55, z + Math.sign(z) * 0.01), '#2a2238'));
+  }
+  return merge(parts);
 }
 
 export function umbrella(): THREE.BufferGeometry {

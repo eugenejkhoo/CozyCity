@@ -31,7 +31,12 @@ export function toon(glow?: { value: number }, base = '#ffffff', vertexColors = 
       shader.uniforms.uGlow = glow;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uGlow;')
-        .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive;\n#ifdef USE_INSTANCING_COLOR\ntotalEmissiveRadiance += vColor * uGlow;\n#endif');
+        // USE_COLOR is what reaches the fragment shader (for vertex or per-instance colours);
+        // meshes with neither glow in their material colour.
+        .replace(
+          'vec3 totalEmissiveRadiance = emissive;',
+          'vec3 totalEmissiveRadiance = emissive;\n#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )\ntotalEmissiveRadiance += vColor.rgb * uGlow;\n#else\ntotalEmissiveRadiance += diffuse * uGlow;\n#endif',
+        );
     };
   }
   return m;

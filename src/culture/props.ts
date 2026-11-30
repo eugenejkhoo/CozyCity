@@ -28,7 +28,11 @@ export type PropModel =
   | 'watertower'
   | 'cart'
   | 'parasol'
-  | 'towel';
+  | 'towel'
+  /** The string a row of lanterns or lights hangs from. */
+  | 'string'
+  /** A glowing sign or screen on a facade (Shibuya, Times Square). */
+  | 'sign';
 
 export interface Prop {
   model: PropModel;
@@ -44,7 +48,15 @@ export interface Prop {
   group?: 'beach';
   /** Trees wrapped in festive lights: this colour after dark. */
   lights?: string;
+  /** Strings and signs: width (m, along their heading) and, for signs, height. */
+  length?: number;
+  height?: number;
+  /** Signs that are video screens: their colours change. */
+  screen?: boolean;
 }
+
+/** Props drawn at the townsfolk's (toy) scale, growing with them as you zoom out. */
+export const HUMAN_SCALE: ReadonlySet<PropModel> = new Set(['hawker', 'cafe', 'vending', 'cart', 'parasol', 'towel', 'lantern', 'bulb']);
 
 export interface PropContext {
   area: Area;
@@ -89,7 +101,7 @@ const hash = (x: number) => {
 };
 
 /** Grid of road pieces, for "is this spot clear of the carriageway?" checks. */
-class RoadIndex {
+export class RoadIndex {
   private cells = new Map<string, number[]>();
   constructor(
     private g: RoadGraph,
@@ -255,28 +267,33 @@ export function makeProps(ctx: PropContext): Prop[] {
   for (const f of ctx.festivals.filter((x) => x.lights !== 'warm-strings' && x.lights !== 'blue-strings')) {
     const lantern = f.lights === 'red-lanterns' || f.lights === 'festival-lanterns';
     const colours = LIGHT_COLOURS[f.lights];
-    // Festival streets cluster around the heart of the neighbourhood.
-    const zone = area.radius * 0.6;
+    // Festival lanes cluster around the heart of the neighbourhood, a few blocks at a time,
+    // so they read as lantern streets rather than lanterns scattered everywhere.
+    const zone = area.radius * 0.55;
+    const block = (p: { lng: number; lat: number }) => hash(Math.floor(p.lng / 0.0008) * 73856093 + Math.floor(p.lat / 0.0008) * 19349663 + f.id.length);
     let strings = 0;
-    g.edges.forEach((e, ei) => {
+    g.edges.forEach((e) => {
       // Lanterns hang over lanes and side streets; light strings can cross bigger roads too.
       const lanes = lantern ? LANTERN_STREETS.has(e.cls) : STREETS.has(e.cls);
-      if (!lanes || strings > 320 || hash(ei * 7 + f.id.length) > f.density) return;
+      if (!lanes || strings > 260) return;
       const mid = along(g, e, 0.5);
-      if (!inside(mid, zone)) return;
-      const half = (HALF_WIDTH[e.cls] ?? 2.5) + 0.6;
-      const n = Math.max(1, Math.floor(e.len / (lantern ? 15 : 10)));
+      if (!inside(mid, zone) || block(mid) > f.density) return;
+      const half = (HALF_WIDTH[e.cls] ?? 2.5) + 0.8;
+      const n = Math.max(1, Math.floor(e.len / 9));
       for (let i = 0; i < n; i++) {
         const p = along(g, e, (i + 0.5) / n);
-        const bulbs = lantern ? Math.max(2, Math.min(4, Math.round(half / 2.2))) : Math.max(5, Math.round(half / 0.9));
+        // Strung between the buildings, above the townsfolk's heads.
+        const Y = f.lights === 'gold-arches' ? 6.4 : 7.4;
+        add({ model: 'string', ...p, heading: p.heading + Math.PI / 2, colour: '#4a3f55', y: Y, length: 2 * half });
+        const bulbs = lantern ? (half > 4 ? 3 : 2) : Math.max(5, Math.round(half / 0.9));
         for (let k = 0; k < bulbs; k++) {
-          const t = bulbs === 1 ? 0.5 : k / (bulbs - 1);
+          const t = (k + 0.5) / bulbs;
           const across = -half + 2 * half * t;
           const bow = 4 * t * (1 - t);
-          // Lanterns sag on their string; Deepavali arches rise.
-          const y = f.lights === 'gold-arches' ? 5.2 + 1.6 * bow : 6.6 - 1.1 * bow;
+          // Lanterns hang below the string; Deepavali arches rise above it.
+          const y = f.lights === 'gold-arches' ? Y + 1.6 * bow : lantern ? Y - 0.9 : Y - 0.15;
           const at = offset(p.lng, p.lat, p.nx * across, p.ny * across);
-          add({ model: lantern ? 'lantern' : 'bulb', ...at, heading: p.heading, colour: pick(colours), y: lantern ? y + 1 : y, scale: lantern ? 2.6 : 3 });
+          add({ model: lantern ? 'lantern' : 'bulb', ...at, heading: p.heading, colour: pick(colours), y, scale: lantern ? 1.6 : 2.2 });
         }
         strings++;
       }
@@ -295,7 +312,7 @@ export function makeProps(ctx: PropContext): Prop[] {
       const wall = offset(p.lng, p.lat, p.nx * (off + 2.5) * side, p.ny * (off + 2.5) * side);
       // Vending machines stand against a wall, facing the street.
       if (!inside(at) || footprints.indoors(at.lng, at.lat) || !footprints.indoors(wall.lng, wall.lat)) return;
-      add({ model: 'vending', ...at, heading: Math.atan2(-p.ny * side, -p.nx * side), colour: pick(['#ffffff', '#ff8f8f', '#7cc6fe', '#ffffff']), scale: 1.4 });
+      add({ model: 'vending', ...at, heading: Math.atan2(-p.ny * side, -p.nx * side), colour: pick(['#ffffff', '#ff8f8f', '#7cc6fe', '#ffffff']), scale: 1 });
       n++;
     });
   }
@@ -311,7 +328,7 @@ export function makeProps(ctx: PropContext): Prop[] {
       if (n > 240 || hash(Math.round(pl.lng * 1e6) ^ Math.round(pl.lat * 1e6)) > 0.45) continue;
       const d = door(pl);
       if (!d) continue;
-      add({ model: 'lantern', ...d, colour: pick(['#ff5a5a', '#ff6b5a', '#fff1d6']), y: 3.2, scale: 2.4 });
+      add({ model: 'lantern', ...d, colour: pick(['#ff5a5a', '#ff6b5a', '#fff1d6']), y: 3.4, scale: 1.4 });
       n++;
     }
   }
@@ -325,10 +342,10 @@ export function makeProps(ctx: PropContext): Prop[] {
       const away = d.heading + Math.PI;
       for (let row = 0; row < 2; row++) {
         for (let col = -1; col <= 1; col++) {
-          const fwd = 4 + row * 3.4;
-          const side = col * 3.4;
+          const fwd = 5 + row * 5.5;
+          const side = col * 5.5;
           const at = offset(d.lng, d.lat, Math.cos(away) * fwd - Math.sin(away) * side, Math.sin(away) * fwd + Math.cos(away) * side);
-          if (inside(at) && open(at.lng, at.lat, 1.2)) add({ model: 'hawker', ...at, heading: rand() * 6.28, colour: pick(['#ffffff', '#f6e7c8', '#cfe8ff']), scale: 1.3 });
+          if (inside(at) && open(at.lng, at.lat, 2)) add({ model: 'hawker', ...at, heading: rand() * 6.28, colour: pick(['#ffffff', '#f6e7c8', '#cfe8ff']), scale: 1 });
         }
       }
     }
@@ -341,10 +358,10 @@ export function makeProps(ctx: PropContext): Prop[] {
       if (n > 160) break;
       const d = door(pl);
       if (!d) continue;
-      for (const s of [-2.2, 2.2]) {
-        const at = offset(d.lng, d.lat, -Math.sin(d.heading) * s + Math.cos(d.heading) * 1.2, Math.cos(d.heading) * s + Math.sin(d.heading) * 1.2);
-        if (inside(at) && open(at.lng, at.lat, 0.3)) {
-          add({ model: 'cafe', ...at, heading: d.heading, colour: pick(['#ffffff', '#ff9aa2', '#9ad7e8', '#ffd88a', '#b5e8a3']), scale: 1.3 });
+      for (const s of [-3.2, 3.2]) {
+        const at = offset(d.lng, d.lat, -Math.sin(d.heading) * s + Math.cos(d.heading) * 1.8, Math.cos(d.heading) * s + Math.sin(d.heading) * 1.8);
+        if (inside(at) && open(at.lng, at.lat, 0.5)) {
+          add({ model: 'cafe', ...at, heading: d.heading, colour: pick(['#ffffff', '#ff9aa2', '#9ad7e8', '#ffd88a', '#b5e8a3']), scale: 1 });
           n++;
         }
       }
@@ -372,9 +389,54 @@ export function makeProps(ctx: PropContext): Prop[] {
       const off = (HALF_WIDTH[big.cls] ?? 6) + 2;
       const at = offset(node.lng, node.lat, Math.cos(a) * off, Math.sin(a) * off);
       if (inside(at) && open(at.lng, at.lat, 0.2)) {
-        add({ model: 'cart', ...at, heading: a, colour: pick(['#ffd166', '#7cc6fe', '#ff8f8f']), scale: 1.4 });
+        add({ model: 'cart', ...at, heading: a, colour: pick(['#ffd166', '#7cc6fe', '#ff8f8f']), scale: 1 });
         n++;
       }
+    });
+  }
+
+  /* ---------- Shibuya and Times Square: signs and screens ---------- */
+  if (area.tags.includes('bright-lights')) {
+    const NEON = ['#ff4fa3', '#36e0ff', '#ffe14f', '#7dff7a', '#b46bff', '#ff7a3d', '#ffffff'];
+    let n = 0;
+    const k = 111_320 * Math.cos((area.lat * Math.PI) / 180);
+    data.buildings.forEach((b: Building, bi) => {
+      if (n > 260 || b.height < 14) return;
+      const c = centroid(b.ring);
+      if (!inside(c, area.radius * 0.6)) return;
+      const toyH = ctx.toyHeight(b.height);
+      // Facades that face a street (there's road just in front of them).
+      const faces: { mid: { lng: number; lat: number }; nx: number; ny: number; len: number; heading: number }[] = [];
+      for (let i = 0; i < b.ring.length - 1; i++) {
+        const [x0, y0] = b.ring[i];
+        const [x1, y1] = b.ring[i + 1];
+        const dx = (x1 - x0) * k;
+        const dy = (y1 - y0) * 110_540;
+        const len = Math.hypot(dx, dy);
+        if (len < 8) continue;
+        const mid = { lng: (x0 + x1) / 2, lat: (y0 + y1) / 2 };
+        let nx = -dy / len;
+        let ny = dx / len;
+        if (nx * (c.lng - mid.lng) * k + ny * (c.lat - mid.lat) * 110_540 > 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const front = offset(mid.lng, mid.lat, nx * 6, ny * 6);
+        if (roads.clear(front.lng, front.lat, 4)) continue;
+        faces.push({ mid, nx, ny, len, heading: Math.atan2(dy, dx) });
+      }
+      faces
+        .sort((a, b2) => b2.len - a.len)
+        .slice(0, 3)
+        .forEach((f, j) => {
+          const tall = hash(bi * 3 + j) < 0.35;
+          const width = tall ? 4.5 : Math.min(f.len * 0.85, 24);
+          const height = tall ? Math.min(toyH * 0.65, 20) : Math.min(toyH * 0.4, 12);
+          const y = tall ? toyH * 0.2 : Math.max(3.5, toyH * (0.45 + hash(bi * 7 + j) * 0.3) - height / 2);
+          const at = offset(f.mid.lng, f.mid.lat, f.nx * 0.5, f.ny * 0.5);
+          add({ model: 'sign', ...at, heading: f.heading, colour: pick(NEON), y, length: width, height, screen: !tall && hash(bi * 11 + j) < 0.45 });
+          n++;
+        });
     });
   }
 
@@ -387,8 +449,8 @@ export function makeProps(ctx: PropContext): Prop[] {
         const p = randomInRing(ring, rand);
         if (!p || !inside(p) || wet(p.lng, p.lat)) continue;
         const colour = pick(['#ff8fab', '#ffd166', '#7cc6fe', '#8fdc9a', '#ffb86b', '#ffffff']);
-        add({ model: 'towel', ...p, heading: rand() * 6.28, colour, group: 'beach', scale: 2.2 });
-        if (rand() < 0.6) add({ model: 'parasol', ...offset(p.lng, p.lat, 2, 1), heading: 0, colour: pick(['#ff8fab', '#ffd166', '#7cc6fe', '#ffffff']), group: 'beach', scale: 2.2 });
+        add({ model: 'towel', ...p, heading: rand() * 6.28, colour, group: 'beach', scale: 1.1 });
+        if (rand() < 0.6) add({ model: 'parasol', ...offset(p.lng, p.lat, 2.4, 1.2), heading: 0, colour: pick(['#ff8fab', '#ffd166', '#7cc6fe', '#ffffff']), group: 'beach', scale: 1.1 });
         n++;
       }
     }

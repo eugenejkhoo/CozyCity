@@ -3,6 +3,7 @@ import { buildAreaData, keepNear } from '../src/area/data.ts';
 import { clipLine, clipRing, tileBounds, tileOf, tilesCovering, type TileFeature } from '../src/area/tiles.ts';
 import { CITIES, findArea, type Area } from '../src/cities.ts';
 import { festivals, treeLook } from '../src/culture/calendar.ts';
+import { bridgesFrom, landmarksFor } from '../src/culture/landmarks.ts';
 import { makeProps } from '../src/culture/props.ts';
 import { THEMES } from '../src/culture/themes.ts';
 import { Footprints, Harbour, inPolygon } from '../src/life/ambient.ts';
@@ -236,5 +237,66 @@ describe('townsfolk', () => {
     expect(activity('plaza', { hour: 19.5, weekday: 3, wet: 0 })).toBeGreaterThan(0.8);
     expect(activity('plaza', { hour: 6.6, weekday: 3, wet: 0 })).toBeGreaterThan(0.6);
     expect(activity('plaza', { hour: 14, weekday: 3, wet: 0 })).toBe(0);
+  });
+});
+
+describe('landmarks, bridges, signs and arrival', () => {
+  it('replaces the real temple footprint with the toy temple', () => {
+    const asakusa = findArea('tokyo', 'asakusa').area;
+    const d = buildAreaData([], asakusa);
+    d.buildings = [
+      { id: 1, ring: sq(139.79675, 35.71474, 0.0002), height: 30, base: 0 },
+      { id: 2, ring: sq(139.7975, 35.7155, 0.0001), height: 12, base: 0 },
+    ];
+    const fp = new Footprints(d.buildings.map((b) => b.ring));
+    const { landmarks, hidden } = landmarksFor(asakusa, d, RoadGraph.build([]), fp);
+    expect(landmarks.map((l) => l.kind)).toEqual(['temple', 'pagoda', 'gate']);
+    expect([...hidden]).toEqual([0]);
+  });
+
+  it('finds a long bridge over water once, even with two carriageways', () => {
+    const d = buildAreaData([], area);
+    d.water = [[sq(103.85, 1.29, 0.0015)]];
+    const across = (dy: number) => ({ cls: 'primary', coords: [[103.847, 1.29 + dy], [103.853, 1.29 + dy]] as [number, number][] });
+    d.bridges = [across(0), across(0.0001)];
+    const bridges = bridgesFrom(d, THEMES.newyork);
+    expect(bridges.length).toBe(1);
+    expect(bridges[0].from).toBeGreaterThan(0.1);
+    expect(bridges[0].to).toBeLessThan(0.9);
+    expect(bridgesFrom(d, THEMES.sydney)[0].style).toBe('arch');
+  });
+
+  it('hangs neon signs on street-facing walls in Shibuya, outside the building', () => {
+    const shibuya = { ...findArea('tokyo', 'shibuya').area, lng: 103.85, lat: 1.29 };
+    const roads = [{ cls: 'primary', coords: [[103.847, 1.29], [103.853, 1.29]] as [number, number][] }];
+    const g = RoadGraph.build(roads);
+    const d = buildAreaData([], shibuya);
+    d.roads = roads;
+    const tower = sq(103.85, 1.29 + 0.0002, 0.0001); // its south wall is ~11 m from the road
+    d.buildings = [{ id: 1, ring: tower, height: 40, base: 0 }];
+    const fp = new Footprints([tower]);
+    const props = makeProps({ area: shibuya, data: d, graph: g, footprints: fp, theme: THEMES.tokyo, trees: 'green', festivals: [], toyHeight: (h) => h * 0.8 });
+    const signs = props.filter((p) => p.model === 'sign');
+    expect(signs.length).toBeGreaterThan(0);
+    for (const s of signs) {
+      expect(fp.indoors(s.lng, s.lat)).toBe(false);
+      expect(s.y! + s.height!).toBeLessThanOrEqual(32);
+    }
+  });
+
+  it('a neighbourhood is lively the moment you arrive', () => {
+    const D = 0.0009;
+    const g = RoadGraph.build([{ cls: 'minor', coords: [[103.85, 1.29], [103.85 + D, 1.29], [103.85 + 2 * D, 1.29]] }]);
+    const bar: Place = { lng: 103.85 + D, lat: 1.29 + 0.0001, category: 'nightlife', weight: 4 };
+    const c = new Crowd(g, [bar], ['#fff'], seeded(21), { kerb: 2 });
+    c.setTargets([1], 2, 100, 0);
+    c.prefill();
+    expect(c.stats().byPlace[0]).toBe(8);
+    const leaders = c.people.filter((p) => !p.leader);
+    expect(leaders.every((p) => p.spot && !p.straight)).toBe(true);
+    // Spread out along the street, not piled on one spot.
+    const spots = leaders.map((p) => p.spot!);
+    const spread = Math.max(...spots.map((a) => Math.max(...spots.map((b) => metres(a, b)))));
+    expect(spread).toBeGreaterThan(5);
   });
 });

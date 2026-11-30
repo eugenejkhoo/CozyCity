@@ -22,6 +22,8 @@ export interface AreaData {
   roads: Line[];
   /** Surface railway lines (not tunnels), for trains. */
   rails: Line[];
+  /** Road and rail lines on bridges (reaching a little past the edge), for toy bridges. */
+  bridges: Line[];
   places: Place[];
   /** Car parks (kept apart from places: they hold parked cars, not people). */
   lots: Place[];
@@ -88,7 +90,7 @@ const touches = (ring: LngLat[], centre: { lng: number; lat: number }, r: number
 export function buildAreaData(features: TileFeature[], area: Area): AreaData {
   const centre = { lng: area.lng, lat: area.lat };
   const R = area.radius;
-  const d: AreaData = { centre, radius: R, roads: [], rails: [], places: [], lots: [], stores: [], buildings: [], parks: [], water: [], rivers: [], sand: [] };
+  const d: AreaData = { centre, radius: R, roads: [], rails: [], bridges: [], places: [], lots: [], stores: [], buildings: [], parks: [], water: [], rivers: [], sand: [] };
   const seen = new Set<string>();
 
   for (const f of features) {
@@ -100,6 +102,7 @@ export function buildAreaData(features: TileFeature[], area: Area): AreaData {
         const target = RAIL.has(cls) ? d.rails : d.roads;
         // Footpaths are tagged class "path" with subclass footway, pedestrian, steps…
         for (const l of lines(g)) for (const coords of keepNear(l, centre, R + ROAD_MARGIN)) target.push({ cls, coords });
+        if (f.props.brunnel === 'bridge' && cls !== 'path') for (const l of lines(g)) for (const coords of keepNear(l, centre, R + 500)) d.bridges.push({ cls, coords });
         break;
       }
       case 'poi': {

@@ -18,11 +18,11 @@ tabletop.
 
 | City | Neighbourhoods | Look out for |
 |---|---|---|
-| Singapore | Chinatown, Clarke Quay, Little India, Singapore Zoo | Rainbow shophouse rows, lantern lanes, hawker centre tables, bumboats with painted eyes, Deepavali lights, a koel at dawn |
-| Tokyo | Shibuya, Asakusa, Ueno | Vending machines, glowing konbini, izakaya lanterns, trains on the real lines, cherry blossom in spring, autumn leaves, winter illuminations |
-| Sydney | Circular Quay, Bondi Beach, Newtown | Green-and-yellow ferries, beach umbrellas and towels in summer, palms, jacarandas in late spring, gulls |
-| New York | West Village, Times Square, DUMBO | Rooftop water towers, yellow cabs, food carts, brownstone colours, bare trees and Christmas lights in winter |
-| Shanghai | The Bund, Yu Garden, Former French Concession | Cruise boats on the Huangpu, red lanterns, plane-tree avenues turning gold, tai chi at dawn and square dancing after dinner, lots of e-bikes |
+| Singapore | Chinatown, Clarke Quay, Little India, Singapore Zoo | Rainbow shophouse rows, a toy Buddha Tooth Relic Temple, lantern lanes, hawker centre tables, the Sri Veeramakaliamman temple tower, bumboats with painted eyes, Deepavali lights, elephants and giraffes at the zoo, a koel at dawn |
+| Tokyo | Shibuya, Asakusa, Ueno | Sensō-ji's hall, pagoda and Kaminarimon gate, the lantern lane of Nakamise, neon and screens in Shibuya, vending machines, glowing konbini, trains on the real lines, pandas, cherry blossom in spring, autumn leaves, winter illuminations |
+| Sydney | Circular Quay, Bondi Beach, Newtown | The harbour bridge's arch, green-and-yellow ferries, beach umbrellas and towels in summer, palms, jacarandas in late spring, gulls |
+| New York | West Village, Times Square, DUMBO | Times Square's signs and screens, the bridges over the East River, rooftop water towers, yellow cabs, food carts, bare trees and Christmas lights in winter |
+| Shanghai | The Bund, Yu Garden, Former French Concession | The Pudong skyline across the Huangpu, the Huxinting teahouse, cruise boats, red lanterns, plane-tree avenues turning gold, tai chi at dawn and square dancing after dinner, lots of e-bikes |
 
 Culture comes from places, food, transport, buildings and festivals; the
 townsfolk are the same friendly design everywhere.
@@ -105,6 +105,11 @@ Concession for the tai chi at dawn and dancing after dinner.
   bare winter trees and jacarandas; lanterns for Lunar New Year and the
   Mid-Autumn Festival, Deepavali lights, Christmas trees in lights, Tokyo's
   winter illuminations.
+- **Landmarks**: stylised toy versions of each neighbourhood's signature
+  buildings, placed on their real footprints; bridges built from the map (towers
+  and cables, or an arch in Sydney); a distant skyline from the Bund; toy
+  animals at the zoos; neon signs and changing screens in Shibuya and Times
+  Square.
 - **Birds** peck in parks and fly off in flocks; **boats** cross rivers and
   harbours in each city's style.
 - **Sound** follows what's on screen: traffic, a murmur where people are, wok
@@ -121,7 +126,8 @@ Concession for the tai chi at dawn and dancing after dinner.
 - `src/world.ts`: builds the neighbourhood once and runs it every frame; only
   what's on screen is drawn, and nothing is rebuilt while you look around.
 - `src/culture/`: each city's theme (`themes.ts`), seasons and festival dates
-  (`calendar.ts`), and props placed from the real map (`props.ts`).
+  (`calendar.ts`), props placed from the real map (`props.ts`), and landmarks,
+  bridges and zoo animals (`landmarks.ts`).
 - `src/life/`: places and typical hours (`places.ts`, `schedule.ts`), walking
   and routing (`path.ts`), the crowd (`crowd.ts`), lit windows (`windows.ts`),
   trains (`trains.ts`), and birds, boats, streetlights and parked cars
@@ -129,8 +135,8 @@ Concession for the tai chi at dawn and dancing after dinner.
 - `src/map.ts`: OpenFreeMap's light style recoloured into pastels that blend
   day → dusk → night, the diorama's soft edge, and the buildings.
 - `src/scene/`: a three.js scene drawn inside MapLibre as a custom 3D layer, so
-  buildings hide whatever is behind them. Toys are built from simple shapes
-  (`models.ts`); no downloaded assets.
+  buildings hide whatever is behind them. Toys and landmarks are built from
+  simple shapes (`models.ts`, `landmarks.ts`); no downloaded assets.
 - `src/audio.ts`: every sound is synthesised with Web Audio (no recordings, no
   licensing).
 - `src/sky.ts`, `src/weather.ts`: the sun, and live weather from Open-Meteo.
@@ -153,5 +159,9 @@ Concession for the tai chi at dawn and dancing after dinner.
   Singapore announces it.
 - Figures are drawn larger than life so they can be seen, so in very narrow
   lanes they can brush against walls.
+- Landmarks are simple stylised toys, not models of the real buildings. Some
+  landmarks' images are protected for commercial use (the Sydney Opera House
+  is deliberately left out); check before selling merchandise or ads that
+  feature them.
 - Ideas: a desktop wallpaper version, more cities, New Year's Eve fireworks,
   real-time transit where open data exists.

@@ -55,8 +55,8 @@ const ROLES: Record<string, [Role, string][]> = {
 /** Clutter that doesn't belong in a cozy view (and the base buildings: we draw our own). */
 const HIDDEN = /^(boundary|highway-shield|road_shield|landcover_(ice|glacier)|building|airport|label_(country|state|city|town|other))/;
 
-/** Toy-town scale: buildings at 60% of real height, capped so streets stay visible, at least 7 m. */
-export const toyHeight = (h: number) => Math.max(7, Math.min(h, 80) * 0.6);
+/** Toy-town scale: buildings at 80% of real height, capped so streets stay visible, at least 9 m (taller than the toy townsfolk). */
+export const toyHeight = (h: number) => Math.max(9, Math.min(h, 90) * 0.8);
 
 /** Window light levels: 0 dark … LEVELS-1 most windows lit. */
 export const WINDOW_LEVELS = 5;
@@ -86,11 +86,13 @@ export function createMap(container: HTMLElement, at: { lng: number; lat: number
   return map;
 }
 
+/** A building's colour after dark: a dusky version of its own pastel, so streets stay varied at night. */
+export const nightOf = (day: string) => mix(day, '#2a2446', 0.52);
+
 /** Windows for each building colour and light level: the night colour with a grid of windows. */
 function windowPatterns(map: maplibregl.Map, theme: Theme): void {
-  theme.buildings.forEach(([day, , night], pick) => {
-    // Night walls keep a good hint of their daytime pastel.
-    const wall = mix(night, day, 0.3);
+  theme.buildings.forEach(([day], pick) => {
+    const wall = nightOf(day);
     const SIZE = 48;
     for (let level = 0; level < WINDOW_LEVELS; level++) {
       const c = document.createElement('canvas');
@@ -137,6 +139,8 @@ export function prepareStyle(map: maplibregl.Map): void {
     id: 'area-buildings-3d',
     type: 'fill-extrusion',
     source: 'area-buildings',
+    // Buildings replaced by a toy landmark are left out.
+    filter: ['!=', ['get', 'hide'], true],
     paint: {
       'fill-extrusion-color': '#f6cdc4',
       'fill-extrusion-height': ['get', 'h'],
@@ -180,7 +184,7 @@ function maskData(area: Area): GeoJSON.FeatureCollection {
 }
 
 /** The current neighbourhood's buildings, with their colour pick and window level. */
-let buildingFeatures: GeoJSON.Feature<GeoJSON.Polygon, { h: number; b: number; pick: number; win: number }>[] = [];
+let buildingFeatures: GeoJSON.Feature<GeoJSON.Polygon, { h: number; b: number; pick: number; win: number; hide: boolean }>[] = [];
 let currentTheme: Theme | null = null;
 
 /** A stable pick of colour per building, from where it stands (tile buildings rarely carry ids). */
@@ -193,8 +197,8 @@ function pickColour(b: Building, n: number): number {
   return (h >>> 0) % n;
 }
 
-/** Show a neighbourhood: its edge, its buildings in the city's colours. */
-export function showArea(map: maplibregl.Map, area: Area, buildings: Building[], theme: Theme): void {
+/** Show a neighbourhood: its edge, its buildings in the city's colours (minus any a landmark replaces). */
+export function showArea(map: maplibregl.Map, area: Area, buildings: Building[], theme: Theme, hidden: ReadonlySet<number> = new Set()): void {
   if (currentTheme !== theme) windowPatterns(map, theme);
   currentTheme = theme;
   (map.getSource('area-mask') as GeoJSONSource).setData(maskData(area));
@@ -202,7 +206,7 @@ export function showArea(map: maplibregl.Map, area: Area, buildings: Building[],
   buildingFeatures = buildings.map((b, i) => ({
     type: 'Feature',
     id: i,
-    properties: { h: toyHeight(b.height), b: Math.min(toyHeight(b.height) - 1, Math.min(b.base, 80) * 0.6), pick: pickColour(b, n), win: 0 },
+    properties: { h: toyHeight(b.height), b: Math.min(toyHeight(b.height) - 1, Math.min(b.base, 90) * 0.8), pick: pickColour(b, n), win: 0, hide: hidden.has(i) },
     geometry: { type: 'Polygon', coordinates: [b.ring] },
   }));
   (map.getSource('area-buildings') as GeoJSONSource).setData({ type: 'FeatureCollection', features: buildingFeatures });
@@ -229,7 +233,7 @@ export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme): v
     for (const [role, prop] of roles) map.setPaintProperty(id, prop as Parameters<typeof map.setPaintProperty>[1], colourAt(role, dark));
   }
   // Each building keeps its own pastel by day; after dark it shows its windows.
-  const at = ([day, dusk, night]: [string, string, string]) => (dark <= 0.5 ? mix(day, dusk, dark / 0.5) : mix(dusk, night, (dark - 0.5) / 0.5));
+  const at = ([day, dusk]: [string, string, string]) => (dark <= 0.5 ? mix(day, dusk, dark / 0.5) : mix(dusk, nightOf(day), (dark - 0.5) / 0.5));
   const choices = theme.buildings.flatMap((c, i) => [i, at(c)]);
   map.setPaintProperty('area-buildings-3d', 'fill-extrusion-color', ['match', ['get', 'pick'], ...choices, '#f6cdc4'] as unknown as ExpressionSpecification);
   map.setPaintProperty(
@@ -244,12 +248,13 @@ export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme): v
   }
   // Warm low sun at dusk, cool soft light at night.
   const light = dark < 0.5 ? mix('#ffffff', '#ffdcc4', dark / 0.5) : mix('#ffdcc4', '#9ea6ff', (dark - 0.5) / 0.5);
-  map.setLight({ anchor: 'map', color: light, intensity: 0.22 - dark * 0.08, position: [1.4, 210, 40] });
+  // A little more shade by day gives the toy town some shape without muddying the pastels.
+  map.setLight({ anchor: 'map', color: light, intensity: 0.3 - dark * 0.14, position: [1.4, 210, 40] });
   const table = colourAt('table', dark);
   const sky = dark < 0.5 ? mix('#cfe9ff', '#f7b7a3', dark / 0.5) : mix('#f7b7a3', '#1b1d3a', (dark - 0.5) / 0.5);
   try {
     // The horizon melts into the tabletop colour, so the diorama floats in soft light.
-    map.setSky({ 'sky-color': sky, 'horizon-color': table, 'fog-color': table, 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.9 });
+    map.setSky({ 'sky-color': sky, 'horizon-color': table, 'fog-color': table, 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.55 });
   } catch {
     /* older renderers without sky support simply skip it */
   }

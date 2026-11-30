@@ -55,7 +55,7 @@ const A = (id: string, name: string, blurb: string, lng: number, lat: number, ta
   lng,
   lat,
   radius: 650,
-  zoom: 18,
+  zoom: 18.4,
   pitch: 55,
   bearing: 0,
   tags,
@@ -72,7 +72,7 @@ export const CITIES: City[] = [
       A('chinatown', 'Chinatown', 'Shophouses, hawker centres and lanterns', 103.8445, 1.283, ['chinatown', 'lanterns'], { bearing: -20 }),
       A('clarke-quay', 'Clarke Quay', 'Bumboats on the river, bars after dark', 103.8465, 1.2899, ['river', 'nightlife'], { bearing: 20 }),
       A('little-india', 'Little India', 'Busy shops, temples, festival lights', 103.852, 1.3066, ['little-india'], { bearing: 10 }),
-      A('zoo', 'Singapore Zoo', 'Busy by day, quiet at night', 103.793, 1.4043, ['zoo'], { radius: 800, zoom: 17.2 }),
+      A('zoo', 'Singapore Zoo', 'Busy by day, quiet at night', 103.793, 1.4043, ['zoo'], { radius: 800, zoom: 17.6 }),
     ],
   },
   {
@@ -92,7 +92,7 @@ export const CITIES: City[] = [
     theme: 'sydney',
     south: true,
     areas: [
-      A('circular-quay', 'Circular Quay', 'Ferries coming and going', 151.21, -33.859, ['harbour', 'river'], { bearing: 160 }),
+      A('circular-quay', 'Circular Quay', 'Ferries coming and going', 151.21, -33.859, ['harbour', 'river'], { bearing: -20 }),
       A('bondi', 'Bondi Beach', 'Sand, surf and cafés', 151.2743, -33.8915, ['beach'], { bearing: 120 }),
       A('newtown', 'Newtown', 'Cafés, pubs and jacarandas', 151.1795, -33.8975, ['jacaranda', 'nightlife'], { bearing: -30 }),
     ],
@@ -114,7 +114,7 @@ export const CITIES: City[] = [
     theme: 'shanghai',
     south: false,
     areas: [
-      A('the-bund', 'The Bund', 'The Huangpu river and Nanjing Road', 121.486, 31.2388, ['river'], { radius: 700, bearing: 80 }),
+      A('the-bund', 'The Bund', 'The Huangpu river and Nanjing Road', 121.486, 31.2388, ['river'], { radius: 700, bearing: 80, zoom: 16.9, pitch: 72 }),
       A('yu-garden', 'Yu Garden', 'Old streets and red lanterns', 121.49, 31.228, ['lanterns', 'chinatown'], { bearing: 0 }),
       A('french-concession', 'Former French Concession', 'Plane trees, cafés, evening dancing', 121.445, 31.211, ['plane-trees'], { bearing: -15 }),
     ],

@@ -9,6 +9,7 @@ import { buildAreaData, type AreaData } from './area/data.ts';
 import { fetchArea } from './area/tiles.ts';
 import type { Area, City } from './cities.ts';
 import { festivals, treeLook, type Festival } from './culture/calendar.ts';
+import { bridgesFrom, landmarksFor } from './culture/landmarks.ts';
 import { makeProps, ringArea } from './culture/props.ts';
 import { THEMES, type Accent, type Theme } from './culture/themes.ts';
 import { ActivityField, Birds, Boats, Footprints, Harbour, inPolygon, lampPositions, offset, parkedCars, pointInRing, randomInRing, type Lamp, type ParkedCar } from './life/ambient.ts';
@@ -122,6 +123,8 @@ export class World {
   private beachOut = 0;
   /** Local month (0 … 11) of the visit, for beach seasons. */
   private month = 0;
+  /** Just arrived: fill the places at once on the first retarget. */
+  private fresh = false;
   private waterShare = 0;
   private sinceView = Infinity;
   /** Last counts, for the sound. */
@@ -206,7 +209,10 @@ export class World {
     this.layer.setOrigin(area.lng, area.lat);
     this.layer.setTheme(theme);
     this.layer.setProps(props);
-    showArea(this.map, area, data.buildings, theme);
+    const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
+    this.layer.setLandmarks(landmarks, bridgesFrom(data, theme));
+    showArea(this.map, area, data.buildings, theme, hidden);
+    this.fresh = true;
     this.sinceRetarget = Infinity;
     this.windowKey = '';
     this.lastMomentKey = '';
@@ -343,6 +349,16 @@ export class World {
       this.sinceRetarget = 0;
       this.lastMomentKey = key;
       this.retarget(m, env.dark);
+      if (this.fresh) {
+        // Arriving: places are already busy, and traffic is already on the roads.
+        this.fresh = false;
+        this.crowd.prefill();
+        const want = Math.round(this.wantCars * (1 - this.theme.scooters));
+        for (let i = 0; i < want * 2 && this.cars.length < want; i++) {
+          const ag = spawn(this.graph, 'car', this.carColours, this.rand, this.pickCarEdge());
+          if (ag) this.cars.push(ag);
+        }
+      }
     }
     // Lit windows change every half hour.
     const wkey = `${Math.floor(m.hour * 2)}:${m.weekday}`;
@@ -368,7 +384,7 @@ export class World {
     const mpp = metresPerPixel(centre.lat, zoom);
     // Toy scale: things stay readable when zoomed out, and come back to near life size close up.
     const carScale = Math.min(4, Math.max(1.2, (16 * mpp) / 4.2));
-    const folkScale = Math.min(3.6, Math.max(1.25, (20 * mpp) / 2));
+    const folkScale = Math.min(3, Math.max(1.25, (20 * mpp) / 2));
     const side = this.left ? 1 : -1;
 
     // Only what's on screen is drawn.

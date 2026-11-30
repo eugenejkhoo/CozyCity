@@ -326,21 +326,36 @@ export class Crowd {
     return 0; // hemmed in on this side: walk the middle of the lane
   }
 
-  /** Somewhere to stand by a door: off the carriageway, towards the place, out in the open. */
-  private standSpot(node: number, place: Place | null): { lng: number; lat: number } {
-    const n = this.g.nodes[node];
-    const widths = n.edges.map((ei) => this.g.edges[ei]).filter(walkable).map(pavementOffset);
+  /**
+   * Somewhere to stand by a door: off the carriageway, towards the place, out
+   * in the open. The busier the place, the further people spread along the
+   * street, so a popular door draws a crowd rather than a pile.
+   */
+  private standSpot(node: number, place: Place | null, already = 0): { lng: number; lat: number } {
+    const g = this.g;
+    const n0 = g.nodes[node];
+    // Slide along one of the streets at the door.
+    const walks = n0.edges.filter((ei) => walkable(g.edges[ei]));
+    let n = { lng: n0.lng, lat: n0.lat };
+    if (walks.length) {
+      const e = g.edges[walks[Math.floor(this.rand() * walks.length)]];
+      const other = g.nodes[e.a === node ? e.b : e.a];
+      const slide = Math.min(e.len * 0.8, 3 + 2.2 * Math.sqrt(already)) * this.rand();
+      const t = slide / (e.len || 1);
+      n = { lng: n0.lng + (other.lng - n0.lng) * t, lat: n0.lat + (other.lat - n0.lat) * t };
+    }
+    const widths = n0.edges.map((ei) => g.edges[ei]).filter(walkable).map(pavementOffset);
     const kerb = (widths.length ? Math.min(...widths) : 0) * this.kerb;
     const k = Math.cos((n.lat * Math.PI) / 180);
     const toPlace = place ? metres(n, place) : 0;
     const angle = toPlace > 1 ? Math.atan2(place!.lat - n.lat, (place!.lng - n.lng) * k) : this.rand() * Math.PI * 2;
+    const space = Math.min(10, 4 + Math.sqrt(already) * 1.2);
     for (const f of [1, 0.6, 0.3, 0]) {
       const d = Math.min(kerb * f, toPlace || Infinity);
-      // About ±4 m of personal space around the chosen spot.
-      const spot = offset(n.lng, n.lat, Math.cos(angle) * d + (this.rand() - 0.5) * 8, Math.sin(angle) * d + (this.rand() - 0.5) * 8);
+      const spot = offset(n.lng, n.lat, Math.cos(angle) * d + (this.rand() - 0.5) * space * 2, Math.sin(angle) * d + (this.rand() - 0.5) * space * 2);
       if (this.outdoors(spot.lng, spot.lat)) return spot;
     }
-    return { lng: n.lng, lat: n.lat };
+    return { lng: n0.lng, lat: n0.lat };
   }
 
   /** A place in the dance (or tai chi) formation: rows facing the same way. */
@@ -396,7 +411,7 @@ export class Crowd {
     const node = p.route[p.route.length - 1];
     if (place?.category === 'plaza') p.spot = this.formationSpot(p.goal);
     else if (place && this.scatter && place.category === 'beach') p.spot = this.scatter(place) ?? this.standSpot(node, place);
-    else p.spot = this.standSpot(node, place);
+    else p.spot = this.standSpot(node, place, p.goal >= 0 ? this.assigned[p.goal] : 0);
     const plaza = place?.category === 'plaza';
     p.facing = plaza
       ? Math.PI / 2 // everyone faces the same way in a formation
@@ -523,18 +538,47 @@ export class Crowd {
     this.dressUp(p, category, false);
     this.assigned[i]++;
     this.people.push(p);
-    const day = this.hour >= 8 && this.hour <= 20;
-    // Company comes along (and doesn't count towards the place: a pair is one visit).
-    if (this.rand() < (PAIRS[category] ?? 0.1)) {
-      const f = this.newPerson();
-      const kid = day && this.rand() < (KIDS[category] ?? 0);
-      this.dressUp(f, category, kid);
-      Object.assign(f, { goal: i, leader: p, released: false, speed: p.speed });
-      p.friend = f;
-      this.people.push(f);
-    }
+    this.maybeCompany(p, i);
     if (path.length === 1) this.arrive(p);
     return true;
+  }
+
+  /** Company comes along (and doesn't count towards the place: a pair is one visit). */
+  private maybeCompany(p: Person, i: number): void {
+    const category = this.places[i].category;
+    if (this.rand() >= (PAIRS[category] ?? 0.1)) return;
+    const day = this.hour >= 8 && this.hour <= 20;
+    const f = this.newPerson();
+    this.dressUp(f, category, day && this.rand() < (KIDS[category] ?? 0));
+    Object.assign(f, { goal: i, leader: p, released: false, speed: p.speed });
+    p.friend = f;
+    this.people.push(f);
+  }
+
+  /**
+   * Fill every place straight away, as if people had already arrived, so a
+   * neighbourhood is lively the moment you open it. Stays end at different
+   * times, so the crowd starts changing naturally.
+   */
+  prefill(): void {
+    this.places.forEach((place, i) => {
+      const door = this.placeNode[i];
+      if (door === null || ENTER.has(place.category)) return;
+      while (this.assigned[i] < this.desired[i]) {
+        const p = this.newPerson();
+        Object.assign(p, { route: [door], goal: i });
+        this.dressUp(p, place.category, false);
+        this.assigned[i]++;
+        this.people.push(p);
+        this.maybeCompany(p, i);
+        this.arrive(p);
+        if (p.straight) {
+          p.straight = null;
+          p.pose = p.stayPose;
+        }
+        p.stay *= 0.2 + this.rand() * 0.8;
+      }
+    });
   }
 
   private spawnStroller(): void {

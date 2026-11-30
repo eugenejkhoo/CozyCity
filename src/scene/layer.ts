@@ -9,8 +9,12 @@
 import * as maplibregl from 'maplibre-gl';
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from 'maplibre-gl';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BoatStyle, Theme } from '../culture/themes.ts';
-import type { Prop, PropModel } from '../culture/props.ts';
+import { HUMAN_SCALE, type Prop, type PropModel } from '../culture/props.ts';
+import type { BridgeSpec, LandmarkSpec } from '../culture/landmarks.ts';
+import { pointAt } from '../culture/landmarks.ts';
+import { bridgeTower, chain, landmarkGeometry } from './landmarks.ts';
 import {
   balloon,
   bench,
@@ -109,6 +113,10 @@ const BOATS: Record<BoatStyle, { hull: [number, number, number]; cabin: [number,
   'water-taxi': { hull: [1.8, 1.1, 1.2], cabin: [1.6, 1.1, 1.1], roof: [1.6, 1, 1.15], size: 1 },
 };
 
+function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  return mergeGeometries(parts)!;
+}
+
 function instanced(geometry: THREE.BufferGeometry, material: THREE.Material, max: number, colours = true): THREE.InstancedMesh {
   const m = new THREE.InstancedMesh(geometry, material, Math.max(1, max));
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -142,7 +150,16 @@ export class SceneLayer implements CustomLayerInterface {
 
   private m = {} as Record<string, THREE.InstancedMesh>;
   /** Static props, rebuilt per neighbourhood: mesh, how many are always shown, how many beach extras. */
-  private props: { mesh: THREE.InstancedMesh; fixed: number; beach: number }[] = [];
+  private props: { mesh: THREE.InstancedMesh; fixed: number; beach: number; list: Prop[]; human: boolean; flat: boolean; scale: (p: Prop) => number }[] = [];
+  /** Current toy scale of human-sized props (they grow with the townsfolk when zoomed out). */
+  private propK = 1;
+  /** Signs that are screens, and their mesh: their colours change every so often. */
+  private screens: { mesh: THREE.InstancedMesh; index: number[] } | null = null;
+  private signPools: THREE.InstancedMesh | null = null;
+  private sinceScreens = 0;
+  private landmarks = new THREE.Group();
+  private animals: { mesh: THREE.Mesh; heading: number; phase: number }[] = [];
+  private landmarkGlow = { value: 0 };
   private theme: Theme | null = null;
   private lampLights = { bulbs: new THREE.MeshBasicMaterial({ color: '#fff0b8', transparent: true, opacity: 0.4 }) };
   private pools = {
@@ -201,6 +218,7 @@ export class SceneLayer implements CustomLayerInterface {
     m.lampPools = instanced(pool(), this.pools.lamp, MAX.lamps, false);
     m.crowdGlows = instanced(pool(), this.pools.crowd, MAX.glows);
     for (const mesh of Object.values(m)) this.scene.add(mesh);
+    this.scene.add(this.landmarks);
   }
 
   /** Anchor local coordinates at the neighbourhood's centre. */
@@ -233,15 +251,18 @@ export class SceneLayer implements CustomLayerInterface {
       if (list) list.push(p);
       else byModel.set(p.model, [p]);
     }
-    const add = (list: Prop[], geometry: THREE.BufferGeometry, material: THREE.Material, colours = true, scale = (p: Prop) => p.scale ?? 1) => {
+    const add = (list: Prop[], geometry: THREE.BufferGeometry, material: THREE.Material, colours = true, scale = (p: Prop) => p.scale ?? 1, flat = false) => {
       // Beach things last, so showing "some of them" is just a count.
       const sorted = [...list.filter((p) => !p.group), ...list.filter((p) => p.group)];
       const mesh = instanced(geometry, material, sorted.length, colours);
-      sorted.forEach((p, i) => this.put(mesh, i, p, scale(p), { y: p.y ?? 0 }));
-      const fixed = sorted.filter((p) => !p.group).length;
-      this.finish(mesh, fixed);
+      const human = HUMAN_SCALE.has(sorted[0].model);
+      const entry = { mesh, fixed: sorted.filter((p) => !p.group).length, beach: 0, list: sorted, human: human && !flat, flat, scale };
+      entry.beach = sorted.length - entry.fixed;
+      this.props.push(entry);
+      this.placeProps(entry, human ? this.propK : 1);
+      this.finish(mesh, entry.fixed);
       this.scene.add(mesh);
-      this.props.push({ mesh, fixed, beach: sorted.length - fixed });
+      return mesh;
     };
     const pick = (k: PropModel) => byModel.get(k) ?? [];
     const lanternMaterial = toon(this.lanternGlow, '#ffffff', true);
@@ -271,6 +292,97 @@ export class SceneLayer implements CustomLayerInterface {
     if (pick('cart').length) add(pick('cart'), cart(), toon(undefined, '#ffffff', true));
     if (pick('parasol').length) add(pick('parasol'), parasol(), toon(undefined, '#ffffff', true));
     if (pick('towel').length) add(pick('towel'), towel(), toon());
+    if (pick('string').length) add(pick('string'), new THREE.CylinderGeometry(0.05, 0.05, 1, 4).rotateZ(Math.PI / 2), toon());
+    this.screens = null;
+    this.signPools = null;
+    const signs = pick('sign');
+    if (signs.length) {
+      const mesh = add(signs, new THREE.BoxGeometry(1, 1, 0.3).translate(0, 0.5, 0), new THREE.MeshBasicMaterial());
+      const sorted = this.props.at(-1)!.list;
+      this.screens = { mesh, index: sorted.map((p, i) => (p.screen ? i : -1)).filter((i) => i >= 0) };
+      // Coloured light spilling onto the street at night.
+      this.signPools = add(signs, pool(), lightMaterial('#ffffff'), true, () => 9, true);
+    }
+  }
+
+  /** Write a prop mesh's instances (human-sized props at toy scale `k`); strings and signs stretch to size. */
+  private placeProps(e: SceneLayer['props'][number], k: number): void {
+    e.list.forEach((p, i) => {
+      const sx = p.model === 'string' || p.model === 'sign' ? p.length ?? 1 : 1;
+      const sy = p.model === 'sign' ? p.height ?? 1 : 1;
+      // Pools under signs stay flat on the ground.
+      this.put(e.mesh, i, p, e.scale(p) * (e.human ? k : 1), e.flat ? { y: 0.05 } : { y: p.y ?? 0, sx, sy });
+    });
+    e.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Landmarks (temples, pagodas, towers, animals) and bridges, once per neighbourhood. */
+  setLandmarks(landmarks: LandmarkSpec[], bridges: BridgeSpec[]): void {
+    for (const c of [...this.landmarks.children]) {
+      this.landmarks.remove(c);
+      (c as THREE.Mesh).geometry.dispose();
+    }
+    this.animals = [];
+    const material = toon(this.landmarkGlow, '#ffffff', true);
+    for (const l of landmarks) {
+      const mesh = new THREE.Mesh(landmarkGeometry(l.kind, l.size, l.height), material);
+      const { x, z } = this.local(l.lng, l.lat);
+      mesh.position.set(x, 0, z);
+      mesh.rotation.y = l.heading ?? 0;
+      mesh.frustumCulled = false;
+      this.landmarks.add(mesh);
+      if (l.alive) this.animals.push({ mesh, heading: l.heading ?? 0, phase: Math.random() * 6 });
+    }
+    for (const b of bridges) {
+      const span = (b.to - b.from) * b.cum[b.cum.length - 1];
+      const at = (f: number, side: number, y: number) => {
+        const p = pointAt(b.pts, b.cum, f);
+        const o = this.local(p.lng, p.lat);
+        // Side offset to the left of the bridge's direction (local z points south).
+        return new THREE.Vector3(o.x - Math.sin(p.heading) * side, y, o.z - Math.cos(p.heading) * side);
+      };
+      const parts: THREE.BufferGeometry[] = [];
+      if (b.style === 'arch') {
+        // A steel arch over the water, stone pylons at each end, hangers down to the deck.
+        const rise = Math.min(90, span * 0.2);
+        for (const side of [-b.halfWidth, b.halfWidth]) {
+          const pts = Array.from({ length: 25 }, (_, i) => {
+            const u = i / 24;
+            return at(b.from + (b.to - b.from) * u, side, 3 + rise * 4 * u * (1 - u));
+          });
+          parts.push(chain(pts, 1.4, b.colour));
+          for (let i = 3; i < 22; i += 3) parts.push(chain([pts[i], new THREE.Vector3(pts[i].x, 3, pts[i].z)], 0.3, b.colour));
+        }
+        for (const f of [b.from, b.to]) {
+          const p = pointAt(b.pts, b.cum, f);
+          const o = this.local(p.lng, p.lat);
+          parts.push(bridgeTower(b.halfWidth, 28, '#d8cbb5').rotateY(p.heading).translate(o.x, 0, o.z));
+        }
+      } else {
+        // Two towers and draped cables.
+        const h = Math.min(85, Math.max(30, span * 0.14));
+        const t1 = b.from + (b.to - b.from) * 0.15;
+        const t2 = b.to - (b.to - b.from) * 0.15;
+        for (const f of [t1, t2]) {
+          const p = pointAt(b.pts, b.cum, f);
+          const o = this.local(p.lng, p.lat);
+          parts.push(bridgeTower(b.halfWidth, h, b.colour).rotateY(p.heading).translate(o.x, 0, o.z));
+        }
+        for (const side of [-b.halfWidth, b.halfWidth]) {
+          const drape = (fa: number, fb: number, ya: number, yb: number, sag: number) =>
+            Array.from({ length: 13 }, (_, i) => {
+              const u = i / 12;
+              return at(fa + (fb - fa) * u, side, ya + (yb - ya) * u - sag * 4 * u * (1 - u));
+            });
+          parts.push(chain(drape(b.from, t1, 3, h * 0.95, h * 0.1), 0.45, '#5f6b80'));
+          parts.push(chain(drape(t1, t2, h * 0.95, h * 0.95, h * 0.65), 0.45, '#5f6b80'));
+          parts.push(chain(drape(t2, b.to, h * 0.95, 3, h * 0.1), 0.45, '#5f6b80'));
+        }
+      }
+      const mesh = new THREE.Mesh(mergeAll(parts), material);
+      mesh.frustumCulled = false;
+      this.landmarks.add(mesh);
+    }
   }
 
   /** Lng/lat to local metres: x east, z south (web-mercator maths inlined: this runs thousands of times a frame). */
@@ -346,6 +458,23 @@ export class SceneLayer implements CustomLayerInterface {
     this.panelMat.color.set(night > 0.3 ? '#ffffff' : '#e3f0ff');
     // Beach things come out with the beachgoers.
     for (const p of this.props) if (p.beach) this.finish(p.mesh, p.fixed + Math.round(p.beach * f.beach));
+    // Human-sized props grow with the townsfolk when zoomed out.
+    const k = Math.min(1.5, Math.max(1, f.folkScale / 2));
+    if (Math.abs(k - this.propK) > 0.05) {
+      this.propK = k;
+      for (const e of this.props) if (e.human) this.placeProps(e, k);
+    }
+    // Screens change what they show every so often; signs light the street at night.
+    this.sinceScreens += 1 / 60;
+    if (this.screens && this.sinceScreens > 1.4) {
+      this.sinceScreens = 0;
+      const neon = ['#ff4fa3', '#36e0ff', '#ffe14f', '#7dff7a', '#b46bff', '#ff7a3d', '#ffffff'];
+      for (const i of this.screens.index) if (Math.random() < 0.5) this.screens.mesh.setColorAt(i, this.c.set(neon[Math.floor(Math.random() * neon.length)]));
+      if (this.screens.mesh.instanceColor) this.screens.mesh.instanceColor.needsUpdate = true;
+    }
+    if (this.signPools) (this.signPools.material as THREE.MeshBasicMaterial).opacity = 0.5 * night;
+    this.landmarkGlow.value = 0.22 * night;
+    for (const a of this.animals) a.mesh.rotation.y = a.heading + Math.sin(now / 2600 + a.phase) * 0.25;
 
     // Cars: moving ones first, then parked ones share the body and cabin meshes.
     const all = [...f.cars.slice(0, MAX.cars), ...f.parked.slice(0, MAX.parked)];
@@ -466,9 +595,10 @@ export class SceneLayer implements CustomLayerInterface {
     const stripe = this.theme?.train.stripe ?? '#a9b8ff';
     for (let i = 0; i < carN; i++) {
       const c = f.carriages[i];
-      this.put(m.trainBody, i, { ...c, colour: body }, 0.9);
-      this.put(m.trainStripe, i, { ...c, colour: stripe }, 0.9);
-      this.put(m.trainWindows, i, c, 0.9);
+      // Toy trains: real length (so carriages stay coupled), but chunkier, so they read from afar.
+      this.put(m.trainBody, i, { ...c, colour: body }, 0.95, { sy: 1.5, sz: 1.5 });
+      this.put(m.trainStripe, i, { ...c, colour: stripe }, 0.95, { sy: 1.5, sz: 1.5 });
+      this.put(m.trainWindows, i, c, 0.95, { sy: 1.5, sz: 1.5 });
     }
     this.finish(m.trainBody, carN);
     this.finish(m.trainStripe, carN);

@@ -15,7 +15,11 @@ import { HUMAN_SCALE, type Prop, type PropModel } from '../culture/props.ts';
 import type { BridgeSpec, LandmarkSpec } from '../culture/landmarks.ts';
 import { pointAt } from '../culture/landmarks.ts';
 import { bridgeTower, chain, landmarkGeometry } from './landmarks.ts';
+import { STRIPE } from '../culture/crossings.ts';
+import { buildBuildings, nightUniforms, setLitShares, type BuildingSpec, type BuiltMeshes } from './buildings.ts';
 import {
+  acUnit,
+  rooftopGarden,
   balloon,
   bench,
   bird,
@@ -160,6 +164,8 @@ export class SceneLayer implements CustomLayerInterface {
   private landmarks = new THREE.Group();
   private animals: { mesh: THREE.Mesh; heading: number; phase: number }[] = [];
   private landmarkGlow = { value: 0 };
+  private buildings = new THREE.Group();
+  private built: BuiltMeshes | null = null;
   private theme: Theme | null = null;
   private lampLights = { bulbs: new THREE.MeshBasicMaterial({ color: '#fff0b8', transparent: true, opacity: 0.4 }) };
   private pools = {
@@ -219,6 +225,23 @@ export class SceneLayer implements CustomLayerInterface {
     m.crowdGlows = instanced(pool(), this.pools.crowd, MAX.glows);
     for (const mesh of Object.values(m)) this.scene.add(mesh);
     this.scene.add(this.landmarks);
+    this.scene.add(this.buildings);
+  }
+
+  /** The neighbourhood's buildings, once (walls with facades, shopfronts, roofs). */
+  setBuildings(specs: BuildingSpec[]): void {
+    for (const m of this.built?.meshes ?? []) {
+      this.buildings.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.built = buildBuildings(specs, (lng, lat) => this.local(lng, lat));
+    for (const m of this.built.meshes) this.buildings.add(m);
+  }
+
+  /** How many windows are lit in each building (0 … 1), by building index. */
+  setWindowShares(shares: ArrayLike<number>): void {
+    if (this.built) setLitShares(this.built, shares);
   }
 
   /** Anchor local coordinates at the neighbourhood's centre. */
@@ -293,6 +316,9 @@ export class SceneLayer implements CustomLayerInterface {
     if (pick('parasol').length) add(pick('parasol'), parasol(), toon(undefined, '#ffffff', true));
     if (pick('towel').length) add(pick('towel'), towel(), toon());
     if (pick('string').length) add(pick('string'), new THREE.CylinderGeometry(0.05, 0.05, 1, 4).rotateZ(Math.PI / 2), toon());
+    if (pick('acunit').length) add(pick('acunit'), acUnit(), toon(undefined, '#ffffff', true));
+    if (pick('garden').length) add(pick('garden'), rooftopGarden(), toon(undefined, '#ffffff', true));
+    if (pick('zebra').length) add(pick('zebra'), new THREE.PlaneGeometry(1, STRIPE.width).rotateX(-Math.PI / 2), toon(), false);
     this.screens = null;
     this.signPools = null;
     const signs = pick('sign');
@@ -308,7 +334,7 @@ export class SceneLayer implements CustomLayerInterface {
   /** Write a prop mesh's instances (human-sized props at toy scale `k`); strings and signs stretch to size. */
   private placeProps(e: SceneLayer['props'][number], k: number): void {
     e.list.forEach((p, i) => {
-      const sx = p.model === 'string' || p.model === 'sign' ? p.length ?? 1 : 1;
+      const sx = p.model === 'string' || p.model === 'sign' || p.model === 'zebra' ? p.length ?? 1 : 1;
       const sy = p.model === 'sign' ? p.height ?? 1 : 1;
       // Pools under signs stay flat on the ground.
       this.put(e.mesh, i, p, e.scale(p) * (e.human ? k : 1), e.flat ? { y: 0.05 } : { y: p.y ?? 0, sx, sy });
@@ -429,8 +455,13 @@ export class SceneLayer implements CustomLayerInterface {
     const now = performance.now();
 
     // Light: bright soft day, warm low dusk, cool lavender night.
-    this.hemi.color.set(f.dark < 0.5 ? '#ffffff' : '#cfc8ff');
-    this.hemi.groundColor.set(f.dark < 0.5 ? '#f2d9cc' : '#3a3560');
+    // Each city has its own night light: warm amber Singapore, violet Tokyo, teal Sydney…
+    const nightSky = this.theme?.night.light ?? '#cfc8ff';
+    const nightBounce = this.theme?.night.bounce ?? '#3a3560';
+    this.hemi.color.set('#ffffff').lerp(this.c.set(nightSky), Math.min(1, f.dark * 1.4));
+    this.hemi.groundColor.set('#f2d9cc').lerp(this.c.set(nightBounce), Math.min(1, f.dark * 1.4));
+    nightUniforms.uNight.value = night;
+    nightUniforms.uWinColour.value.set(this.theme?.night.window ?? '#ffd98a');
     this.hemi.intensity = 2.3 - f.dark * 1.3;
     this.sun.intensity = 1.5 * (1 - f.dark);
     this.sun.color.set(f.dark > 0.2 ? '#ffd2b0' : '#ffffff');

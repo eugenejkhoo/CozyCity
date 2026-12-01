@@ -95,3 +95,23 @@ export function windowLevels(uses: Use[], m: Moment, levels = 5): Uint8Array {
   });
   return out;
 }
+
+/**
+ * Share of each building's windows that are lit (0 … 1). Neighbours differ a
+ * little, and closed is closed: a building that's dark stays dark.
+ */
+export function windowShare(uses: Use[], m: Moment): Float32Array {
+  const weekend = m.weekday === 0 || m.weekday === 6;
+  const hour = ((m.hour % 24) + 24) % 24;
+  const share = new Map<Use, number>();
+  const out = new Float32Array(uses.length);
+  uses.forEach((u, i) => {
+    let s = share.get(u);
+    if (s === undefined) {
+      s = sample(weekend ? LIT[u].weekend : LIT[u].weekday, hour);
+      share.set(u, s);
+    }
+    out[i] = s < 0.05 ? 0 : Math.min(0.95, s * (0.7 + (jitter(i) + 0.5) * 0.6));
+  });
+  return out;
+}

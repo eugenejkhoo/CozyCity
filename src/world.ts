@@ -18,8 +18,9 @@ import { NodeIndex } from './life/path.ts';
 import type { Category, Place } from './life/places.ts';
 import { activity, streetLife, traffic, type Moment } from './life/schedule.ts';
 import { railRuns, Trains } from './life/trains.ts';
-import { buildingUses, windowLevels, type Use } from './life/windows.ts';
-import { setWindows, showArea, toyHeight, WINDOW_LEVELS } from './map.ts';
+import { chooseFacade, seedOf } from './culture/facades.ts';
+import { buildingUses, windowShare, type Use } from './life/windows.ts';
+import { showArea, toyHeight } from './map.ts';
 import { PEOPLE_COLOURS } from './palette.ts';
 import { metresPerPixel, Precipitation } from './render.ts';
 import { SceneLayer, type Glow } from './scene/layer.ts';
@@ -211,7 +212,15 @@ export class World {
     this.layer.setProps(props);
     const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
     this.layer.setLandmarks(landmarks, bridgesFrom(data, theme));
-    showArea(this.map, area, data.buildings, theme, hidden);
+    // Miniature-model buildings: each footprint gets the facade, colours and shopfronts that suit it.
+    this.layer.setBuildings(
+      data.buildings.flatMap((b, i) => {
+        if (hidden.has(i)) return [];
+        const height = toyHeight(b.height);
+        return [{ ring: b.ring, height, base: Math.min(height - 1, Math.min(b.base, 90) * 0.8), choice: chooseFacade(b, this.uses[i], theme, area, b.colour), seed: seedOf(b), index: i }];
+      }),
+    );
+    showArea(this.map, area);
     this.fresh = true;
     this.sinceRetarget = Infinity;
     this.windowKey = '';
@@ -364,7 +373,7 @@ export class World {
     const wkey = `${Math.floor(m.hour * 2)}:${m.weekday}`;
     if (wkey !== this.windowKey) {
       this.windowKey = wkey;
-      setWindows(this.map, windowLevels(this.uses, m, WINDOW_LEVELS));
+      this.layer.setWindowShares(windowShare(this.uses, m));
     }
 
     const scooterShare = this.theme.scooters;

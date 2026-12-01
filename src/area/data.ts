@@ -14,6 +14,8 @@ export interface Building {
   /** Real heights in metres (the map draws them at toy scale). */
   height: number;
   base: number;
+  /** The map's colour or material for it (e.g. '#5a81a0' for glass, 'brick' browns, 'white'), if known. */
+  colour?: string;
 }
 
 export interface AreaData {
@@ -123,9 +125,10 @@ export function buildAreaData(features: TileFeature[], area: Area): AreaData {
         if (f.props.hide_3d === true) break;
         const height = Number(f.props.render_height ?? 6) || 6;
         const base = Number(f.props.render_min_height ?? 0) || 0;
+        const colour = f.props.colour ? String(f.props.colour) : undefined;
         for (const [ring] of polygons(g)) {
           if (ring.length < 4 || metres(centroid(ring), centre) > R) continue;
-          d.buildings.push({ id: f.id, ring, height, base });
+          d.buildings.push({ id: f.id, ring, height, base, colour });
         }
         break;
       }

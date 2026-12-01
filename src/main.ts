@@ -93,7 +93,8 @@ const map = createMap($('map'), area);
 const world = new World(map, $<HTMLCanvasElement>('sim'));
 const sound = new Soundscape();
 // Development only: poke at the world from the browser console or tests.
-if (import.meta.env.DEV) Object.assign(window, { __cozy: { map, world } });
+// Development (or ?debug in the address, for the automated checks): poke at the world from the console.
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { __cozy: { map, world } });
 
 /** Zoomed out just far enough to see the whole neighbourhood. */
 function minZoomFor(a: Area): number {

@@ -12,7 +12,7 @@ const at = (g: THREE.BufferGeometry, x: number, y: number, z: number) => g.trans
 const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
 
 /** Cel-shading ramp: three soft bands make everything look like painted toys. */
-const ramp = (() => {
+export const ramp = (() => {
   const t = new THREE.DataTexture(new Uint8Array([150, 205, 255]), 3, 1, THREE.RedFormat);
   t.minFilter = THREE.NearestFilter;
   t.magFilter = THREE.NearestFilter;
@@ -224,6 +224,21 @@ export function parasol(): THREE.BufferGeometry {
   const pole = paint(at(new THREE.CylinderGeometry(0.03, 0.03, 2.1, 4).rotateZ(0.15), 0, 1.05, 0), '#efeaf5');
   const shade = paint(at(new THREE.ConeGeometry(1.25, 0.45, 10).rotateZ(0.15), -0.15, 2.15, 0), '#ffffff');
   return merge([pole, shade]);
+}
+
+/** A rooftop air-conditioning unit with its fan. */
+export function acUnit(): THREE.BufferGeometry {
+  const box = paint(at(new RoundedBoxGeometry(1.4, 0.9, 1.0, 1, 0.08), 0, 0.45, 0), '#ffffff');
+  const fan = paint(at(new THREE.CylinderGeometry(0.32, 0.32, 0.05, 12), 0, 0.92, 0), '#8f8c99');
+  return merge([box, fan]);
+}
+
+/** A little rooftop garden: a planter bed with a few round bushes. */
+export function rooftopGarden(): THREE.BufferGeometry {
+  const bed = paint(at(new THREE.BoxGeometry(5, 0.35, 4), 0, 0.17, 0), '#c9a98a');
+  const grass = paint(at(new THREE.BoxGeometry(4.6, 0.06, 3.6), 0, 0.37, 0), '#ffffff');
+  const bushes = [[-1.4, -0.9], [0.2, 0.8], [1.5, -0.6], [-0.6, 1.1]].map(([x, z]) => paint(at(new THREE.IcosahedronGeometry(0.6, 1), x, 0.8, z), '#ffffff'));
+  return merge([bed, grass, ...bushes]);
 }
 
 export const towel = () => at(new RoundedBoxGeometry(1.8, 0.05, 0.95, 1, 0.02), 0, 0.03, 0);

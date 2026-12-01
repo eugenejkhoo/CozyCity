@@ -40,6 +40,8 @@ export interface Theme {
   /** Mornings of tai chi and evenings of square dancing in parks. */
   plazas: boolean;
   accents: Accent[];
+  /** The city after dark: sky light and its ground bounce, lit-window colour, ground and road colours. */
+  night: { light: string; bounce: string; window: string; land: string; road: string };
 }
 
 const PASTEL_CARS = ['#ff9aa2', '#ffb7a1', '#ffd88a', '#b5e8a3', '#9ad7e8', '#a9b8ff', '#d4a5f5', '#ffffff'];
@@ -66,6 +68,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['hawker', 'cafetables'],
     plazas: false,
     accents: ['koel', 'crickets', 'hawker'],
+    night: { light: '#ffd6b8', bounce: '#4a3242', window: '#ffcf7a', land: '#2d2433', road: '#4d3f55' },
   },
   // Soft cream, sakura pink, mint and sky, with the odd pale concrete block.
   tokyo: {
@@ -89,6 +92,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['vending', 'konbini', 'izakaya'],
     plazas: false,
     accents: ['crossing', 'cicadas', 'crickets'],
+    night: { light: '#c9b8ff', bounce: '#2f2a5c', window: '#eef3ff', land: '#201e3a', road: '#3d3968' },
   },
   // Sandstone, white weatherboard, terracotta and sea colours.
   sydney: {
@@ -111,6 +115,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['cafetables', 'beach'],
     plazas: false,
     accents: ['gulls', 'ferry-horn', 'cicadas'],
+    night: { light: '#b9e6ee', bounce: '#24404c', window: '#ffe2a8', land: '#1c2b35', road: '#35505e' },
   },
   // Brownstone, red brick and cream, softened.
   newyork: {
@@ -134,6 +139,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['watertowers', 'foodcarts', 'cafetables'],
     plazas: false,
     accents: ['horns', 'crickets'],
+    night: { light: '#ffdcbc', bounce: '#43303a', window: '#ffd27a', land: '#2a2330', road: '#4b4150' },
   },
   // Shikumen grey brick with red trim, cream and jade.
   shanghai: {
@@ -157,5 +163,6 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['cafetables'],
     plazas: true,
     accents: ['bell', 'ferry-horn', 'cicadas'],
+    night: { light: '#ffc9c2', bounce: '#4a2c3a', window: '#ffcf86', land: '#2b1f2c', road: '#4d3a4a' },
   },
 };

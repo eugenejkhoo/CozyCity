@@ -7,6 +7,7 @@
  * umbrellas at Bondi. Everything is checked to stand on open ground: never
  * inside a building, on a road or in the water.
  */
+import { crossingStripes, findCrossings } from './crossings.ts';
 import type { AreaData, Building } from '../area/data.ts';
 import type { Area } from '../cities.ts';
 import { Footprints, inPolygon, offset, pointInRing, randomInRing } from '../life/ambient.ts';
@@ -32,7 +33,12 @@ export type PropModel =
   /** The string a row of lanterns or lights hangs from. */
   | 'string'
   /** A glowing sign or screen on a facade (Shibuya, Times Square). */
-  | 'sign';
+  | 'sign'
+  /** Rooftop air-conditioning units and little rooftop gardens. */
+  | 'acunit'
+  | 'garden'
+  /** One white stripe of a zebra crossing, flat on the road. */
+  | 'zebra';
 
 export interface Prop {
   model: PropModel;
@@ -395,6 +401,33 @@ export function makeProps(ctx: PropContext): Prop[] {
     });
   }
 
+  /* ---------- rooftops: air-conditioning units and the odd garden ---------- */
+  {
+    let n = 0;
+    data.buildings.forEach((b: Building, bi) => {
+      if (n > 900 || b.height < 10) return;
+      const area = ringArea(b.ring);
+      if (area < 120) return;
+      const c = centroid(b.ring);
+      if (!pointInRing(c.lng, c.lat, b.ring) || !inside(c)) return;
+      const y = ctx.toyHeight(b.height);
+      if (area > 300 && hash(bi * 19 + 7) < 0.07) {
+        add({ model: 'garden', ...c, heading: hash(bi) * 6.28, colour: pick(['#9fd89a', '#b2e0a0', '#8fcf94']), y, scale: Math.min(2.2, Math.sqrt(area) / 12) });
+        n++;
+        return;
+      }
+      if (hash(bi * 23 + 1) > 0.45) return;
+      const units = 1 + Math.floor(hash(bi * 29) * 3);
+      for (let k = 0; k < units; k++) {
+        const at = offset(c.lng, c.lat, (hash(bi * 31 + k) - 0.5) * 8, (hash(bi * 37 + k) - 0.5) * 8);
+        if (pointInRing(at.lng, at.lat, b.ring)) {
+          add({ model: 'acunit', ...at, heading: hash(bi) * 6.28, colour: '#e4e2e8', y, scale: 1.2 });
+          n++;
+        }
+      }
+    });
+  }
+
   /* ---------- Shibuya and Times Square: signs and screens ---------- */
   if (area.tags.includes('bright-lights')) {
     const NEON = ['#ff4fa3', '#36e0ff', '#ffe14f', '#7dff7a', '#b46bff', '#ff7a3d', '#ffffff'];
@@ -439,6 +472,9 @@ export function makeProps(ctx: PropContext): Prop[] {
         });
     });
   }
+
+  /* ---------- zebra crossings at junctions with main roads ---------- */
+  for (const p of crossingStripes(findCrossings(g, roads, area), g, area.id)) add(p);
 
   /* ---------- Bondi: umbrellas and towels on the sand ---------- */
   if (theme.props.includes('beach') && area.tags.includes('beach')) {

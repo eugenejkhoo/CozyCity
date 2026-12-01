@@ -1,7 +1,8 @@
 /**
  * Toy landmarks, stylised from simple shapes (no downloaded models): temple
  * halls, pagodas, a gate with a giant lantern, a stepped temple tower, a
- * lakeside teahouse, a skyline of towers, bridges, and a few zoo animals.
+ * lakeside teahouse and its zigzag bridge, a pond hall, an ocean pool, red
+ * steps, a carousel pavilion, a skyline of towers, bridges, and a few zoo animals.
  * Each is one merged, vertex-coloured geometry in metres, y up, base at
  * y = 0, facing +x.
  */
@@ -19,6 +20,11 @@ export type LandmarkKind =
   | 'twist-tower'
   | 'tiered-tower'
   | 'slim-tower'
+  | 'zigzag-bridge'
+  | 'pond-hall'
+  | 'ocean-pool'
+  | 'red-steps'
+  | 'carousel'
   | 'giraffe'
   | 'elephant'
   | 'panda';
@@ -165,6 +171,108 @@ export function landmarkGeometry(kind: LandmarkKind, size: number, height: numbe
     }
     case 'slim-tower': {
       return merge([paint(new THREE.CylinderGeometry(w * 0.3, w * 0.55, h, 4).rotateY(Math.PI / 4).translate(0, h / 2, 0), '#a9c4dd')]);
+    }
+    case 'zigzag-bridge': {
+      // A small lotus pond with a stone bridge zigzagging across it (length w, along x).
+      const parts: THREE.BufferGeometry[] = [
+        paint(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2).scale(w * 0.62, 1, w * 0.4).translate(0, 0.12, 0), '#cfc6b4'),
+        paint(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2).scale(w * 0.57, 1, w * 0.35).translate(0, 0.18, 0), '#9fd0c4'),
+      ];
+      // Lotus pads.
+      for (let i = 0; i < 14; i++) {
+        const a = i * 2.4;
+        const r = 0.35 + ((i * 37) % 10) / 20;
+        parts.push(cyl(w * 0.025, w * 0.025, 0.06, Math.cos(a) * r * w * 0.5, 0.2, Math.sin(a) * r * w * 0.3, i % 4 ? '#8cc28a' : '#f3b6c8', 8));
+      }
+      // Nine short spans, alternating left and right, on a low deck with railings.
+      const n = 9;
+      const span = w / n;
+      let z0 = 0;
+      for (let i = 0; i < n; i++) {
+        const z1 = i === n - 1 ? 0 : (i % 2 ? -1 : 1) * w * 0.07;
+        const x0 = -w / 2 + i * span;
+        const len = Math.hypot(span, z1 - z0);
+        const g = new THREE.BoxGeometry(len + 1.4, h * 0.25, 2.6).rotateY(-Math.atan2(z1 - z0, span)).translate(x0 + span / 2, h * 0.125, (z0 + z1) / 2);
+        parts.push(paint(g, STONE));
+        for (const side of [-1.2, 1.2]) {
+          const r = new THREE.BoxGeometry(len + 1.2, h * 0.35, 0.25).translate(0, 0, side).rotateY(-Math.atan2(z1 - z0, span)).translate(x0 + span / 2, h * 0.25 + h * 0.175, (z0 + z1) / 2);
+          parts.push(paint(r, '#ece4d6'));
+        }
+        z0 = z1;
+      }
+      return merge(parts);
+    }
+    case 'pond-hall': {
+      // An octagonal vermilion hall on a stone base, with a dark tiled roof and a golden finial.
+      const oct = (rt: number, rb: number, hh: number, y: number, c: string) => paint(new THREE.CylinderGeometry(rt, rb, hh, 8).rotateY(Math.PI / 8).translate(0, y + hh / 2, 0), c);
+      return merge([
+        oct(w * 0.52, w * 0.56, h * 0.1, 0, STONE),
+        oct(w * 0.36, w * 0.36, h * 0.32, h * 0.1, VERMILION),
+        ...Array.from({ length: 8 }, (_, i) => {
+          const a = (i / 8) * Math.PI * 2;
+          return box(w * 0.05, h * 0.32, w * 0.05, Math.cos(a) * w * 0.4, h * 0.1, Math.sin(a) * w * 0.4, '#b8433a');
+        }),
+        oct(w * 0.5, w * 0.5, h * 0.04, h * 0.42, '#5c6880'),
+        paint(new THREE.ConeGeometry(w * 0.48, h * 0.24, 8).rotateY(Math.PI / 8).translate(0, h * 0.46 + h * 0.12, 0), '#566179'),
+        oct(w * 0.14, w * 0.14, h * 0.1, h * 0.64, VERMILION),
+        paint(new THREE.ConeGeometry(w * 0.22, h * 0.14, 8).rotateY(Math.PI / 8).translate(0, h * 0.74 + h * 0.07, 0), '#566179'),
+        ball(w * 0.05, 0, h * 0.94, 0, GOLD, 1, 1.4, 1),
+      ]);
+    }
+    case 'ocean-pool': {
+      // A sea pool cut into the rocks: a concrete rim, lanes and a little clubhouse deck (length w, along x).
+      const wd = w * 0.34;
+      const parts: THREE.BufferGeometry[] = [
+        box(w + 3, h * 0.7, wd + 3, 0, 0, 0, '#e4e1da'),
+        box(w, h * 0.06, wd, 0, h * 0.68, 0, '#7fd6dc'),
+        box(w + 3, h * 0.9, 1.5, 0, 0, wd / 2 + 2.2, '#d6d2ca'),
+      ];
+      for (let i = 1; i < 6; i++) parts.push(box(w * 0.98, 0.12, 0.18, 0, h * 0.75, -wd / 2 + (i * wd) / 6, i % 2 ? '#ffffff' : '#f6c64f'));
+      // A few foamy splashes over the seaward wall.
+      for (let i = 0; i < 5; i++) parts.push(ball(1.1, -w / 2 + (i + 0.5) * (w / 5), h * 0.85, wd / 2 + 2.6, '#ffffff', 1.6, 0.55, 0.8));
+      return merge(parts);
+    }
+    case 'red-steps': {
+      // A flight of glowing red steps (rising along +x) on a glass booth.
+      const steps = 12;
+      const len = w;
+      const wd = w * 0.5;
+      const parts: THREE.BufferGeometry[] = [box(len, h * 0.08, wd, 0, 0, 0, '#c9c6d4')];
+      for (let i = 0; i < steps; i++) {
+        const sh = ((i + 1) / steps) * h * 0.9;
+        parts.push(box(len / steps, sh, wd, -len / 2 + (i + 0.5) * (len / steps), h * 0.08, 0, i % 2 ? '#f2554f' : '#e8403f'));
+      }
+      // The booth's glass front under the top of the steps.
+      parts.push(box(0.3, h * 0.5, wd * 0.8, len / 2 + 0.2, h * 0.08, 0, '#bfe3f2'));
+      for (const z of [-1, 1]) parts.push(box(len, h * 0.12, 0.3, 0, h * 0.08, z * (wd / 2 + 0.2), '#d9d4e2'));
+      return merge(parts);
+    }
+    case 'carousel': {
+      // A glass box pavilion (just its frame) with a striped carousel inside.
+      // The roof is glass too: only its rim and a few glazing bars, so the carousel shows from above.
+      const parts: THREE.BufferGeometry[] = [box(w, h * 0.06, w, 0, 0, 0, '#e8e2d6')];
+      for (const z of [-1, 1]) parts.push(box(w * 1.04, h * 0.07, 0.7, 0, h * 0.93, (z * w) / 2, '#f4f1ea'), box(0.7, h * 0.07, w * 1.04, (z * w) / 2, h * 0.93, 0, '#f4f1ea'));
+      for (const x of [-1, 0, 1]) parts.push(box(0.2, 0.2, w, (x * w) / 3, h * 0.96, 0, '#e6eef2'));
+      for (const x of [-1, 1]) for (const z of [-1, 1]) parts.push(box(0.5, h * 0.88, 0.5, (x * w) / 2, h * 0.06, (z * w) / 2, '#f4f1ea'));
+      for (const x of [-1, 0, 1]) for (const z of [-1, 1]) parts.push(box(0.18, h * 0.88, 0.18, (x * w) / 3, h * 0.06, (z * w) / 2, '#f4f1ea'));
+      const r = w * 0.32;
+      parts.push(cyl(r, r, h * 0.08, 0, h * 0.06, 0, '#f6e2b8', 24));
+      parts.push(cyl(r * 0.18, r * 0.18, h * 0.55, 0, h * 0.14, 0, GOLD, 10));
+      // Striped canopy.
+      for (let i = 0; i < 12; i++) {
+        const g = new THREE.ConeGeometry(r * 1.08, h * 0.2, 12, 1, true, (i / 12) * Math.PI * 2, Math.PI / 6);
+        parts.push(paint(g.translate(0, h * 0.68 + h * 0.1, 0), i % 2 ? '#ffffff' : '#ef6f6c'));
+      }
+      parts.push(cyl(r * 1.08, r * 1.08, h * 0.05, 0, h * 0.63, 0, GOLD, 24));
+      // Horses on poles.
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const x = Math.cos(a) * r * 0.78;
+        const z = Math.sin(a) * r * 0.78;
+        parts.push(cyl(0.08, 0.08, h * 0.49, x, h * 0.14, z, GOLD, 5));
+        parts.push(paint(new RoundedBoxGeometry(1.3, 0.7, 0.4, 2, 0.15).rotateY(-a).translate(x, h * 0.3 + (i % 2) * 0.4, z), ['#ffffff', '#f6c64f', '#a9c8ef', '#f4b2c6'][i % 4]));
+      }
+      return merge(parts);
     }
     case 'giraffe': {
       const s = h / 5;

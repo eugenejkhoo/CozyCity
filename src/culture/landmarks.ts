@@ -47,10 +47,25 @@ const PLACED: Record<string, LandmarkSpec[]> = {
     { kind: 'pagoda', lng: 139.79603, lat: 35.7141, size: 17, height: 44, replace: true },
     { kind: 'gate', lng: 139.79637, lat: 35.71113, size: 16, height: 15, replace: true },
   ],
-  ueno: [{ kind: 'pagoda', lng: 139.7718, lat: 35.71561, size: 9, height: 26, replace: true }],
+  ueno: [
+    { kind: 'pagoda', lng: 139.7718, lat: 35.71561, size: 9, height: 26, replace: true },
+    // Bentendo, the octagonal hall on its island in Shinobazu pond.
+    { kind: 'pond-hall', lng: 139.77114, lat: 35.71213, size: 15, height: 13, replace: true },
+  ],
+  // Bondi Icebergs' ocean pool at the south end of the beach (mapped as sea; 50 m, running north–south).
+  bondi: [{ kind: 'ocean-pool', lng: 151.27455, lat: -33.89507, size: 46, height: 1.6, heading: Math.PI / 2 }],
+  // The red steps above the TKTS booth in Duffy Square, rising uptown along the grid.
+  'times-square': [{ kind: 'red-steps', lng: -73.98493, lat: 40.75915, size: 20, height: 6.5, heading: 1.06, replace: true }],
+  // Jane's Carousel in its glass box on the Brooklyn waterfront.
+  dumbo: [{ kind: 'carousel', lng: -73.99238, lat: 40.70443, size: 20, height: 10, replace: true }],
   chinatown: [{ kind: 'temple', lng: 103.84425, lat: 1.28148, size: 44, height: 30, heading: Math.PI / 2, replace: true }],
   'little-india': [{ kind: 'gopuram', lng: 103.85215, lat: 1.30775, size: 14, height: 22, replace: true }],
-  'yu-garden': [{ kind: 'pavilion', lng: 121.49263, lat: 31.22718, size: 20, height: 16, replace: true }],
+  'yu-garden': [
+    { kind: 'pavilion', lng: 121.49263, lat: 31.22718, size: 20, height: 16, replace: true },
+    // The zigzag bridge and a little lotus pond, south-east of the teahouse (the pond isn't in the map's
+    // water at this scale, and roads run close by to the north and west, so it's kept small).
+    { kind: 'zigzag-bridge', lng: 121.49275, lat: 31.22707, size: 26, height: 2.4, heading: -0.94 },
+  ],
   // Across the river from the Bund: the Pudong skyline on the horizon.
   'the-bund': [
     { kind: 'pearl-tower', lng: 121.4998, lat: 31.2397, size: 30, height: 190 },

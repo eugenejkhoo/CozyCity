@@ -233,7 +233,7 @@ push notifications. Focus mode hides every control.
 - Earlier experiments (more neighbourhoods, adopting strays, a stamp book,
   an adopted resident, postcards, focus sessions that grow the town, and a
   "Watch it grow" history playback for two New York neighbourhoods) are kept
-  in the `v6-everything` tag.
+  on the `archive/v6-everything` branch.
 - Facades are chosen by kind of building and city, so a building looks like
   its type, not necessarily like the actual building there.
 - Fireworks and snow show only when the date (real, or in a link) and the

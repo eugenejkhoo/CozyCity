@@ -92,7 +92,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['vending', 'konbini', 'izakaya'],
     plazas: false,
     accents: ['crossing', 'cicadas', 'crickets'],
-    night: { light: '#c9b8ff', bounce: '#2f2a5c', window: '#eef3ff', land: '#201e3a', road: '#3d3968' },
+    night: { light: '#c9b8ff', bounce: '#2f2a5c', window: '#b4aee6', land: '#201e3a', road: '#3d3968' },
   },
   // Sandstone, white weatherboard, terracotta and sea colours.
   sydney: {

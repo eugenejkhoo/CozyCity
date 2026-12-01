@@ -585,7 +585,13 @@ export class World {
     if (!this.data) return { matched: 0, estimated: 0 };
     const dated = dateBuildings(this.data.buildings, file);
     const shown = this.buildingSpecs.map((s) => s.index);
-    for (const s of this.buildingSpecs) s.birth = dated.births[s.index];
+    const brick = ['#d9a08a', '#c98f7a', '#e0b199', '#cf9a85', '#e6bfa6'];
+    for (const s of this.buildingSpecs) {
+      s.birth = dated.births[s.index];
+      // Built before the glass and steel era: brick lofts and warehouses, whatever their height.
+      if (s.birth < 1940 && (s.choice.facade === 'glass' || s.choice.facade === 'concrete'))
+        s.choice = { ...s.choice, facade: 'brick', colour: brick[Math.floor(s.seed * brick.length) % brick.length], roof: '#b8b2bd' };
+    }
     this.births = Float32Array.from(shown.map((i) => dated.births[i]));
     this.layer.setBuildings(this.buildingSpecs);
     const est = shown.filter((i) => dated.estimated[i]).length;

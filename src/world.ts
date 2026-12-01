@@ -278,7 +278,10 @@ export class World {
     this.layer.setBuildings(
       data.buildings.flatMap((b, i) => {
         if (hidden.has(i)) return [];
-        const height = toyHeight(b.height);
+        // Sheds and kiosks would only add clutter.
+        const footprint = ringArea(b.ring);
+        if (footprint < 25) return [];
+        const height = toyHeight(b.height, footprint);
         return [{ ring: b.ring, height, base: Math.min(height - 1, Math.min(b.base, 90) * 0.8), choice: chooseFacade(b, this.uses[i], theme, area, b.colour), seed: seedOf(b), index: i }];
       }),
     );
@@ -654,7 +657,8 @@ export class World {
     const wkey = `${Math.floor(m.hour * 2)}:${m.weekday}`;
     if (wkey !== this.windowKey) {
       this.windowKey = wkey;
-      this.layer.setWindowShares(windowShare(this.uses, m));
+      // Fewer windows lit than strictly "in use" keeps the night calm rather than speckled.
+      this.layer.setWindowShares(windowShare(this.uses, m).map((s) => s * 0.65));
     }
 
     const scooterShare = this.theme.scooters;

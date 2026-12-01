@@ -68,7 +68,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['hawker', 'cafetables'],
     plazas: false,
     accents: ['koel', 'crickets', 'hawker'],
-    night: { light: '#ffd6b8', bounce: '#4a3242', window: '#ffcf7a', land: '#2d2433', road: '#4d3f55' },
+    night: { light: '#f2d9c4', bounce: '#433440', window: '#ffd896', land: '#2a2331', road: '#463b4e' },
   },
   // Soft cream, sakura pink, mint and sky, with the odd pale concrete block.
   tokyo: {
@@ -92,7 +92,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['vending', 'konbini', 'izakaya'],
     plazas: false,
     accents: ['crossing', 'cicadas', 'crickets'],
-    night: { light: '#c9b8ff', bounce: '#2f2a5c', window: '#b4aee6', land: '#201e3a', road: '#3d3968' },
+    night: { light: '#c6c0e6', bounce: '#312d4e', window: '#f1dcb2', land: '#1f1d33', road: '#35324f' },
   },
   // Sandstone, white weatherboard, terracotta and sea colours.
   sydney: {
@@ -115,7 +115,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['cafetables', 'beach'],
     plazas: false,
     accents: ['gulls', 'ferry-horn', 'cicadas'],
-    night: { light: '#b9e6ee', bounce: '#24404c', window: '#ffe2a8', land: '#1c2b35', road: '#35505e' },
+    night: { light: '#c1dfe6', bounce: '#283f49', window: '#ffe4b4', land: '#1b2830', road: '#314853' },
   },
   // Brownstone, red brick and cream, softened.
   newyork: {
@@ -139,7 +139,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['watertowers', 'foodcarts', 'cafetables'],
     plazas: false,
     accents: ['horns', 'crickets'],
-    night: { light: '#ffdcbc', bounce: '#43303a', window: '#ffd27a', land: '#2a2330', road: '#4b4150' },
+    night: { light: '#efdac8', bounce: '#3f323a', window: '#ffd89a', land: '#28222d', road: '#443b48' },
   },
   // Shikumen grey brick with red trim, cream and jade.
   shanghai: {
@@ -163,6 +163,6 @@ export const THEMES: Record<ThemeId, Theme> = {
     props: ['cafetables'],
     plazas: true,
     accents: ['bell', 'ferry-horn', 'cicadas'],
-    night: { light: '#ffc9c2', bounce: '#4a2c3a', window: '#ffcf86', land: '#2b1f2c', road: '#4d3a4a' },
+    night: { light: '#efd3cf', bounce: '#45303a', window: '#ffd99c', land: '#291f2a', road: '#463744' },
   },
 };

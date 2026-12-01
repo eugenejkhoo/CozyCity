@@ -54,8 +54,12 @@ const ROLES: Record<string, [Role, string][]> = {
 /** Clutter that doesn't belong in a cozy view (and the base buildings: we draw our own). */
 const HIDDEN = /^(boundary|highway-shield|road_shield|landcover_(ice|glacier)|building|airport|label_(country|state|city|town|other))/;
 
-/** Toy-town scale: buildings at 80% of real height, capped so streets stay visible, at least 9 m (taller than the toy townsfolk). */
-export const toyHeight = (h: number) => Math.max(9, Math.min(h, 90) * 0.8);
+/**
+ * Toy-town scale: buildings at 80% of real height, capped so streets stay
+ * visible; at least 9 m (taller than the toy townsfolk), or 7 m for small
+ * footprints (under 150 m²), so little houses stay little and the skyline varies.
+ */
+export const toyHeight = (h: number, footprint = Infinity) => Math.max(footprint < 150 ? 7 : 9, Math.min(h, 90) * 0.8);
 
 export function createMap(container: HTMLElement, at: { lng: number; lat: number; zoom: number; pitch: number; bearing: number }) {
   const map = new maplibregl.Map({

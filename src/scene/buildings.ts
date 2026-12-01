@@ -166,10 +166,31 @@ function drawFacade(style: Style): HTMLCanvasElement {
 }
 
 const textures = new Map<Style, THREE.CanvasTexture>();
+/** Each facade texture's average colour (linear), what it settles to from far away. */
+const means = new Map<Style, THREE.Color>();
+const toLinear = (c: number) => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+function meanOf(canvas: HTMLCanvasElement): THREE.Color {
+  const d = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    r += toLinear(d[i]);
+    g += toLinear(d[i + 1]);
+    b += toLinear(d[i + 2]);
+  }
+  const n = d.length / 4;
+  return new THREE.Color(r / n, g / n, b / n);
+}
 function texture(style: Style): THREE.CanvasTexture {
   let t = textures.get(style);
   if (!t) {
-    t = new THREE.CanvasTexture(drawFacade(style));
+    const canvas = drawFacade(style);
+    means.set(style, meanOf(canvas));
+    t = new THREE.CanvasTexture(canvas);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
@@ -186,15 +207,29 @@ function facadeMaterial(style: Style): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ map: texture(style), vertexColors: style !== 'shop', gradientMap: ramp });
   const [u0, v0, u1, v1] = STYLES[style].win;
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, nightUniforms, { uWin: { value: new THREE.Vector4(u0, v0, u1, v1) } });
+    Object.assign(shader.uniforms, nightUniforms, { uWin: { value: new THREE.Vector4(u0, v0, u1, v1) }, uMean: { value: means.get(style) ?? new THREE.Color(1, 1, 1) } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSeed;\nattribute float aLit;\nvarying float vSeed;\nvarying float vLit;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = aSeed;\nvLit = aLit;');
+      .replace('#include <common>', '#include <common>\nattribute float aSeed;\nattribute float aLit;\nvarying float vSeed;\nvarying float vLit;\nvarying float vY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = aSeed;\nvLit = aLit;\nvY = position.y;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform vec3 uWinColour;\nuniform vec4 uWin;\nvarying float vSeed;\nvarying float vLit;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform vec3 uWinColour;\nuniform vec4 uWin;\nuniform vec3 uMean;\nvarying float vSeed;\nvarying float vLit;\nvarying float vY;')
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+          sampledDiffuseColor.rgb = mix(uMean, sampledDiffuseColor.rgb, max(detail, 0.35));
+          diffuseColor *= sampledDiffuseColor;
+        #endif
+        // A soft shade low on the walls gives the blocks weight.
+        diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.0, 7.0, vY));`,
+      )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
         `vec3 totalEmissiveRadiance = emissive;
+        // How many pixels a window cell covers: close up, windows one by one; far off, a calm even wall.
+        vec2 fw = fwidth(vMapUv);
+        float cellPx = 1.0 / max(max(fw.x, fw.y), 1e-4);
+        float detail = smoothstep(4.0, 10.0, cellPx);
         {
           // One decision per window: small, whole-number inputs keep the hash steady across the window.
           vec2 cell = mod(floor(vMapUv), 256.0);
@@ -202,7 +237,10 @@ function facadeMaterial(style: Style): THREE.MeshToonMaterial {
           float inWin = step(uWin.x, f.x) * step(f.x, uWin.z) * step(uWin.y, f.y) * step(f.y, uWin.w);
           float s = floor(vSeed * 997.0 + 0.5);
           float r = fract(sin(cell.x * 12.9898 + cell.y * 78.233 + s * 0.731) * 43758.5453);
-          totalEmissiveRadiance += uWinColour * 0.75 * inWin * step(r, vLit) * uNight;
+          float each = inWin * step(r, vLit);
+          // From afar: the same light, spread evenly (no speckle).
+          float even = vLit * (uWin.z - uWin.x) * (uWin.w - uWin.y);
+          totalEmissiveRadiance += uWinColour * mix(0.42, 0.75, detail) * mix(even, each, detail) * uNight;
         }`,
       );
   };
@@ -223,6 +261,8 @@ function roofMaterial(): THREE.MeshToonMaterial {
         '#include <color_fragment>',
         `#include <color_fragment>
         diffuseColor.rgb *= 0.96 + 0.04 * smoothstep(0.3, 0.7, abs(fract(vRoof.x * 0.33 + vRoof.y * 0.12) - 0.5) * 2.0);
+        // Roofs a touch lighter than the walls below them, so blocks read clearly from above.
+        diffuseColor.rgb = min(vec3(1.0), diffuseColor.rgb * 1.12);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.97, 1.0), uSnow);`,
       );
   };

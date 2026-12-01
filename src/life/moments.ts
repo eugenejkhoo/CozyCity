@@ -117,7 +117,7 @@ export class Moments {
     landmarks: LandmarkSpec[],
     private outdoors: (lng: number, lat: number) => boolean,
     private wet: (lng: number, lat: number) => boolean,
-    toyHeight: (h: number) => number,
+    toyHeight: (h: number, footprint?: number) => number,
     private rand: () => number,
     now: number,
   ) {
@@ -169,7 +169,7 @@ export class Moments {
       // Just in from the edge, looking out.
       const at = { lng: vx + (c.lng - vx) * 0.12, lat: vy + (c.lat - vy) * 0.12 };
       const heading = Math.atan2(vy - c.lat, (vx - c.lng) * Math.cos((c.lat * Math.PI) / 180));
-      this.roofs.push({ ...at, y: toyHeight(b.height), heading });
+      this.roofs.push({ ...at, y: toyHeight(b.height, ringArea(b.ring)), heading });
     }
   }
 

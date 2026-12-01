@@ -74,8 +74,8 @@ export interface PropContext {
   theme: Theme;
   trees: TreeLook;
   festivals: Festival[];
-  /** Real heights of buildings: rooftop props sit at their toy height. */
-  toyHeight: (h: number) => number;
+  /** Real heights (and footprint, m²) of buildings: rooftop props sit at their toy height. */
+  toyHeight: (h: number, footprint?: number) => number;
 }
 
 const CANOPY: Record<TreeLook, string[]> = {
@@ -383,7 +383,7 @@ export function makeProps(ctx: PropContext): Prop[] {
       if (n > 160 || b.height < 18 || b.height > 75 || hash(i * 13 + 5) > 0.3 || ringArea(b.ring) < 180) return;
       const c = centroid(b.ring);
       if (!pointInRing(c.lng, c.lat, b.ring)) return;
-      add({ model: 'watertower', ...c, heading: rand() * 6.28, colour: pick(['#c9a27a', '#b8916a', '#d6b48c']), y: ctx.toyHeight(b.height), scale: 1.2 });
+      add({ model: 'watertower', ...c, heading: rand() * 6.28, colour: pick(['#c9a27a', '#b8916a', '#d6b48c']), y: ctx.toyHeight(b.height, ringArea(b.ring)), scale: 1.2 });
       n++;
     });
   }
@@ -412,7 +412,7 @@ export function makeProps(ctx: PropContext): Prop[] {
       if (area < 120) return;
       const c = centroid(b.ring);
       if (!pointInRing(c.lng, c.lat, b.ring) || !inside(c)) return;
-      const y = ctx.toyHeight(b.height);
+      const y = ctx.toyHeight(b.height, ringArea(b.ring));
       if (area > 300 && hash(bi * 19 + 7) < 0.07) {
         add({ model: 'garden', ...c, heading: hash(bi) * 6.28, colour: pick(['#9fd89a', '#b2e0a0', '#8fcf94']), y, scale: Math.min(2.2, Math.sqrt(area) / 12) });
         n++;
@@ -439,7 +439,7 @@ export function makeProps(ctx: PropContext): Prop[] {
       if (n > 260 || b.height < 14) return;
       const c = centroid(b.ring);
       if (!inside(c, area.radius * 0.6)) return;
-      const toyH = ctx.toyHeight(b.height);
+      const toyH = ctx.toyHeight(b.height, ringArea(b.ring));
       // Facades that face a street (there's road just in front of them).
       const faces: { mid: { lng: number; lat: number }; nx: number; ny: number; len: number; heading: number }[] = [];
       for (let i = 0; i < b.ring.length - 1; i++) {

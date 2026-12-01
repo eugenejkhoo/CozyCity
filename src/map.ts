@@ -138,12 +138,19 @@ export function showArea(map: maplibregl.Map, area: Area): void {
 /** Night ground and road colours come from each city's own palette. */
 const NIGHT_ROLE: Partial<Record<Role, keyof Theme['night']>> = { land: 'land', residential: 'land', roadMinor: 'road', roadMajor: 'road', table: 'land' };
 
-/** Recolour everything for a darkness level (0 day … 1 night). */
-export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme): void {
+/** How white each kind of ground goes under full snow (roads and paths are cleared, water never settles). */
+const SNOWY: Partial<Record<Role, number>> = { land: 0.85, residential: 0.85, park: 0.9, wood: 0.8, table: 0.75, path: 0.6, roadMinor: 0.45, roadMajor: 0.3, roadMotorway: 0.25, roadCasing: 0.3 };
+
+/** Recolour everything for a darkness level (0 day … 1 night) and snow cover (0 … 1). */
+export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme, snow = 0): void {
+  const snowWhite = mix('#f7f8fc', '#c3c6dd', Math.min(1, dark * 1.2));
   for (const [id, roles] of Object.entries(ROLES)) {
     if (!map.getLayer(id)) continue;
     // Property names come from our own ROLES table above.
-    for (const [role, prop] of roles) map.setPaintProperty(id, prop as Parameters<typeof map.setPaintProperty>[1], roleColour(role, dark, theme));
+    for (const [role, prop] of roles) {
+      const c = roleColour(role, dark, theme);
+      map.setPaintProperty(id, prop as Parameters<typeof map.setPaintProperty>[1], snow > 0 ? mix(c, snowWhite, snow * (SNOWY[role] ?? 0)) : c);
+    }
   }
   for (const layer of map.getStyle().layers) {
     if (layer.type !== 'symbol' || HIDDEN.test(layer.id)) continue;
@@ -154,7 +161,7 @@ export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme): v
   const light = dark < 0.5 ? mix('#ffffff', '#ffdcc4', dark / 0.5) : mix('#ffdcc4', '#9ea6ff', (dark - 0.5) / 0.5);
   // A little more shade by day gives the toy town some shape without muddying the pastels.
   map.setLight({ anchor: 'map', color: light, intensity: 0.3 - dark * 0.14, position: [1.4, 210, 40] });
-  const table = roleColour('table', dark, theme);
+  const table = mix(roleColour('table', dark, theme), snowWhite, snow * (SNOWY.table ?? 0));
   const sky = dark < 0.5 ? mix('#cfe9ff', '#f7b7a3', dark / 0.5) : mix('#f7b7a3', '#1b1d3a', (dark - 0.5) / 0.5);
   try {
     // The horizon melts into the tabletop colour, so the diorama floats in soft light.

@@ -24,13 +24,26 @@ export const ramp = (() => {
  * A toon material whose per-instance colour can also glow (used for townsfolk
  * and lanterns after dark). `glow` is a shared uniform, 0 … 1.
  */
-export function toon(glow?: { value: number }, base = '#ffffff', vertexColors = false): THREE.MeshToonMaterial {
+/** Snow cover (0 … 1) for everything that can hold snow: tree tops, roofs, parked cars, landmarks. */
+export const snowCover = { value: 0 };
+
+export function toon(glow?: { value: number }, base = '#ffffff', vertexColors = false, snow = false): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ color: base, gradientMap: ramp, vertexColors });
+  if (snow && !glow) {
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uSnow = snowCover;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uSnow;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_GLSL}`);
+    };
+  }
   if (glow) {
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uGlow = glow;
+      shader.uniforms.uSnow = snowCover;
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGlow;')
+        .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform float uSnow;')
+        .replace('#include <normal_fragment_maps>', snow ? `#include <normal_fragment_maps>\n${SNOW_GLSL}` : '#include <normal_fragment_maps>')
         // USE_COLOR is what reaches the fragment shader (for vertex or per-instance colours);
         // meshes with neither glow in their material colour.
         .replace(
@@ -42,8 +55,13 @@ export function toon(glow?: { value: number }, base = '#ffffff', vertexColors = 
   return m;
 }
 
+/** Upward-facing surfaces whiten with snow (the layer's view space has y up). */
+const SNOW_GLSL = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 1.0), uSnow * smoothstep(0.45, 0.85, normal.y));';
+
 /** Soft round glow texture for light pools and crowd glows. */
 export const glowTexture = (() => {
+  // (Outside a browser, as in unit tests, there's nothing to draw on.)
+  if (typeof document === 'undefined') return new THREE.Texture();
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const ctx = c.getContext('2d')!;

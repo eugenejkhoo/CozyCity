@@ -19,6 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,9 +35,10 @@ jobs:
       # day and night, within a frame-time budget. Screenshots are kept as an artifact.
       - run: npx playwright install --with-deps chromium
       - name: Smoke checks
+        timeout-minutes: 20
         run: |
-          npx vite preview --port 4173 --strictPort &
-          npx --yes wait-on@8 http://127.0.0.1:4173/${{ github.event.repository.name }}/
+          npx vite preview --port 4173 --strictPort --host 127.0.0.1 &
+          npx --yes wait-on@8 --timeout 60000 http://127.0.0.1:4173/${{ github.event.repository.name }}/
           node e2e/smoke.mjs http://127.0.0.1:4173/${{ github.event.repository.name }}/
         env:
           BASE_PATH: /${{ github.event.repository.name }}/

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#dcebff"/>
+      <stop offset="1" stop-color="#ffe3d8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#sky)"/>
+  <!-- the little island the town stands on -->
+  <ellipse cx="256" cy="372" rx="176" ry="58" fill="#e9d9c8"/>
+  <ellipse cx="256" cy="356" rx="176" ry="58" fill="#fff6ea"/>
+  <!-- a pink shophouse with a clay roof -->
+  <rect x="122" y="250" width="92" height="112" rx="10" fill="#ffb8cc"/>
+  <path d="M112 256 L168 206 L224 256 Z" fill="#d4917a" stroke="#d4917a" stroke-width="10" stroke-linejoin="round"/>
+  <rect x="140" y="276" width="20" height="24" rx="4" fill="#ffe7a8"/>
+  <rect x="176" y="276" width="20" height="24" rx="4" fill="#5a6b8c"/>
+  <rect x="152" y="320" width="32" height="42" rx="6" fill="#f08aa6"/>
+  <!-- a tall mint tower -->
+  <rect x="226" y="148" width="86" height="214" rx="12" fill="#bfe8cf"/>
+  <g fill="#5a6b8c">
+    <rect x="244" y="172" width="18" height="20" rx="3"/>
+    <rect x="276" y="172" width="18" height="20" rx="3" fill="#ffe7a8"/>
+    <rect x="244" y="210" width="18" height="20" rx="3" fill="#ffe7a8"/>
+    <rect x="276" y="210" width="18" height="20" rx="3"/>
+    <rect x="244" y="248" width="18" height="20" rx="3"/>
+    <rect x="276" y="248" width="18" height="20" rx="3"/>
+    <rect x="244" y="286" width="18" height="20" rx="3"/>
+    <rect x="276" y="286" width="18" height="20" rx="3" fill="#ffe7a8"/>
+  </g>
+  <!-- a round tree -->
+  <rect x="340" y="304" width="12" height="52" rx="5" fill="#b98a6a"/>
+  <circle cx="346" cy="290" r="40" fill="#9ad7a0"/>
+  <circle cx="330" cy="278" r="14" fill="#b5e8b9"/>
+  <!-- a townsperson -->
+  <circle cx="206" cy="376" r="15" fill="#a9b8ff"/>
+  <rect x="193" y="384" width="26" height="22" rx="10" fill="#a9b8ff"/>
+  <circle cx="201" cy="374" r="2.6" fill="#2d2a3a"/>
+  <circle cx="211" cy="374" r="2.6" fill="#2d2a3a"/>
+  <!-- the sun -->
+  <circle cx="398" cy="132" r="34" fill="#ffd88a"/>
+</svg>

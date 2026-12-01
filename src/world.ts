@@ -13,12 +13,18 @@ import { bridgesFrom, landmarksFor } from './culture/landmarks.ts';
 import { makeProps, ringArea } from './culture/props.ts';
 import { THEMES, type Accent, type Theme } from './culture/themes.ts';
 import { ActivityField, Birds, Boats, Footprints, Harbour, inPolygon, lampPositions, offset, parkedCars, pointInRing, randomInRing, type Lamp, type ParkedCar } from './life/ambient.ts';
-import { Crowd } from './life/crowd.ts';
+import type { Doing } from './life/captions.ts';
+import { Crowd, type Person } from './life/crowd.ts';
 import { NodeIndex } from './life/path.ts';
 import type { Category, Place } from './life/places.ts';
 import { activity, streetLife, traffic, type Moment } from './life/schedule.ts';
 import { railRuns, Trains } from './life/trains.ts';
 import { chooseFacade, seedOf } from './culture/facades.ts';
+import { showAt, showNight, showsOn, viewingCrowd } from './culture/fireworks.ts';
+import { launchSites, viewingPlaces } from './life/viewing.ts';
+import { settleSnow } from './life/snow.ts';
+import { nightUniforms } from './scene/buildings.ts';
+import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
 import { showArea, toyHeight } from './map.ts';
 import { PEOPLE_COLOURS } from './palette.ts';
@@ -61,6 +67,8 @@ export interface Env {
   moment: Moment;
   /** Time-lapse speed (1 = real time). */
   pace: number;
+  /** Local calendar date shown (month 0 … 11), for New Year's Eve; defaults to the day of arrival. */
+  date?: { month: number; day: number };
 }
 
 /** What's on screen, for the sound: 0 … 1 each. */
@@ -128,6 +136,11 @@ export class World {
   private fresh = false;
   private waterShare = 0;
   private sinceView = Infinity;
+  /** Arrival date, fireworks launch sites (if there's a show tonight) and snow on the ground (0 … 1, -1 until the first frame). */
+  private showDate = { month: 0, day: 1 };
+  private sites: { lng: number; lat: number }[] = [];
+  private bangs: { lng: number; lat: number; size: number }[] = [];
+  snow = -1;
   /** Last counts, for the sound. */
   view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
   stats = { cars: 0, people: 0 };
@@ -176,6 +189,18 @@ export class World {
 
     // Places: the map's, plus beaches and (in Shanghai) plazas for dancing and tai chi.
     this.places = [...data.places, ...this.extraPlaces(data, theme, outdoors)];
+    // New Year's Eve: launch sites over the water (or a rooftop), and spots where crowds gather to watch.
+    this.showDate = { month: date.getUTCMonth(), day: date.getUTCDate() };
+    this.sites = [];
+    this.snow = -1;
+    if (showNight(city.theme, area.id, this.showDate)) {
+      const roofs = data.buildings.map((b) => {
+        const n = b.ring.length - 1;
+        return { lng: b.ring.slice(0, n).reduce((a, p) => a + p[0], 0) / n, lat: b.ring.slice(0, n).reduce((a, p) => a + p[1], 0) / n, height: b.height };
+      });
+      this.sites = launchSites(centre, area.radius, wet, roofs);
+      this.places.push(...viewingPlaces(this.sites, this.graph, (lng, lat) => outdoors(lng, lat) && !wet(lng, lat)));
+    }
     this.lots = data.lots.filter((l) => outdoors(l.lng, l.lat));
     this.uses = buildingUses(data.buildings.length, data.places, (lng, lat) => fp.which(lng, lat));
 
@@ -208,6 +233,7 @@ export class World {
     this.festivals = festivals(city.theme, area, date);
     const props = makeProps({ area, data, graph: this.graph, footprints: fp, theme, trees: treeLook(city.theme, date), festivals: this.festivals, toyHeight });
     this.layer.setOrigin(area.lng, area.lat);
+    this.layer.setShowSites(this.sites, centre);
     this.layer.setTheme(theme);
     this.layer.setProps(props);
     const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
@@ -278,11 +304,14 @@ export class World {
   }
 
   /** Recompute how busy every place is, and what that means for people, cars and car parks. */
-  private retarget(m: Moment, dark: number): void {
+  private retarget(m: Moment, dark: number, date = this.showDate): void {
     // Beaches follow the season too (southern summer is November to March).
     const month = this.month;
     const summer = this.area && this.area.lat < 0 ? [10, 11, 0, 1, 2].includes(month) : [5, 6, 7, 8].includes(month);
-    this.act = this.places.map((p) => activity(p.category, m) * (p.category === 'beach' ? (summer ? 1 : 0.35) : 1));
+    // Show night: the viewing spots fill through the evening (hours after midnight count on from 24).
+    const tonight = this.area && showsOn(this.theme.id, this.area.id, date.month, date.day).length > 0;
+    const viewing = this.sites.length ? viewingCrowd(this.theme.id, tonight ? m.hour : m.hour + 24) * (1 - 0.8 * m.wet) : 0;
+    this.act = this.places.map((p) => (p.event ? viewing : activity(p.category, m) * (p.category === 'beach' ? (summer ? 1 : 0.35) : 1)));
     this.field.build(this.places, this.act);
     if (this.crowd) {
       const walkKm = this.graph.length('person') / 1000;
@@ -342,6 +371,86 @@ export class World {
     if (list.length > want) list.splice(0, Math.min(list.length - want, Math.ceil(pace)));
   }
 
+  /* ---------- following someone ---------- */
+
+  /** Where someone is this frame (on their pavement), which way they're facing, and whether they're walking. */
+  whereIs(p: Person): { lng: number; lat: number; heading: number; walking: boolean } | null {
+    if (!this.crowd || p.alpha <= 0 || !this.crowd.people.includes(p)) return null;
+    const v = this.crowd.view(p);
+    const at = v.lateral ? offset(v.lng, v.lat, -Math.sin(v.heading) * v.lateral, Math.cos(v.heading) * v.lateral) : v;
+    return { lng: at.lng, lat: at.lat, heading: v.heading, walking: v.pose === 'walk' };
+  }
+
+  /** The person drawn nearest a point on screen (within `radius` px), if any. */
+  pickPerson(x: number, y: number, radius = 28): Person | null {
+    if (!this.crowd) return null;
+    const zoom = this.map.getZoom();
+    if (zoom < 16.5) return null;
+    const c = this.map.getCenter();
+    const mpp = metresPerPixel(c.lat, zoom);
+    const folkScale = Math.min(3, Math.max(1.25, (20 * mpp) / 2));
+    // Aim at the middle of the figure, not their feet.
+    const lift = ((0.8 * folkScale) / mpp) * Math.sin((this.map.getPitch() * Math.PI) / 180);
+    let best: Person | null = null;
+    let bd = radius;
+    for (const p of this.crowd.people) {
+      if (p.alpha < 0.5) continue;
+      const w = this.whereIs(p);
+      if (!w) continue;
+      const s = this.map.project([w.lng, w.lat]);
+      const d = Math.hypot(s.x - x, s.y - lift - y);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** What someone is up to, for their caption. */
+  doing(p: Person): Doing {
+    const lead = p.leader ?? p;
+    const other = p.leader ?? p.friend;
+    return {
+      walking: !!lead.straight || !this.crowd?.arrived(lead),
+      leaving: lead.leaving,
+      goal: lead.goal,
+      pose: p.pose,
+      dog: !!p.dog,
+      balloon: !!p.balloon,
+      kid: p.kid || !!other?.kid,
+      together: !!other,
+    };
+  }
+
+  /** Fireworks bursts since the last call (for their booms). */
+  takeBangs(): { lng: number; lat: number; size: number }[] {
+    const out = this.bangs;
+    this.bangs = [];
+    return out;
+  }
+
+  /** The places people go (for captions). */
+  get placeList(): readonly Place[] {
+    return this.places;
+  }
+
+  /** Someone nearby who isn't heading home, to follow next. */
+  nearestPerson(lng: number, lat: number, except: Person | null, within = 150): Person | null {
+    let best: Person | null = null;
+    let bd = within;
+    for (const p of this.crowd?.people ?? []) {
+      if (p === except || p.leaving || p.alpha < 0.8 || p === except?.friend || p === except?.leader) continue;
+      const w = this.whereIs(p);
+      const d = w ? metres(w, { lng, lat }) : Infinity;
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
   frame(dt: number, env: Env): void {
     const { ctx, canvas, dpr } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -357,7 +466,7 @@ export class World {
     if (this.sinceRetarget > 4 || key !== this.lastMomentKey) {
       this.sinceRetarget = 0;
       this.lastMomentKey = key;
-      this.retarget(m, env.dark);
+      this.retarget(m, env.dark, env.date);
       if (this.fresh) {
         // Arriving: places are already busy, and traffic is already on the roads.
         this.fresh = false;
@@ -369,6 +478,20 @@ export class World {
         }
       }
     }
+    // Fireworks (or confetti) on New Year's Eve.
+    const show = showAt(this.theme.id, this.area.id, env.date ?? this.showDate, m.hour);
+    const t = show?.t ?? 0;
+    // A strong opening, a steady middle and a big finale.
+    const rate = !show ? 0 : show.show.kind === 'confetti' ? (t < 0.5 ? 2.5 : 1) : t > 0.85 ? 4 : t < 0.06 ? 3 : 1.4;
+    const zoomNow = this.map.getZoom();
+    this.layer.fireworks.update(dt, show?.show.kind ?? null, rate * (env.pace > 1 ? 0 : 1), 1 / metresPerPixel(this.area.lat, zoomNow), this.dpr);
+    for (const b of this.layer.fireworks.takeBangs()) this.bangs.push({ ...this.layer.toLngLat(b.x, b.z), size: b.size });
+
+    // Snow settles while it snows and slowly melts after (rain melts it faster).
+    this.snow = settleSnow(this.snow, dt, env.precipitation, env.intensity, env.pace);
+    snowCover.value = this.snow;
+    nightUniforms.uSnow.value = this.snow;
+
     // Lit windows change every half hour.
     const wkey = `${Math.floor(m.hour * 2)}:${m.weekday}`;
     if (wkey !== this.windowKey) {

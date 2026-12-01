@@ -8,6 +8,10 @@ follows whatever you're looking at.
 
 Everyone you see is simulated. Nothing is tracked or recorded.
 
+It installs as an app (look for **Install** in the dock, or your browser's
+install button), opens instantly on return visits, and a neighbourhood you've
+visited keeps working offline.
+
 **Live: https://eugenejkhoo.github.io/CozyCity/**
 
 ## The neighbourhoods
@@ -18,11 +22,11 @@ tabletop.
 
 | City | Neighbourhoods | Look out for |
 |---|---|---|
-| Singapore | Chinatown, Clarke Quay, Little India, Singapore Zoo | Rainbow shophouse rows, a toy Buddha Tooth Relic Temple, lantern lanes, hawker centre tables, the Sri Veeramakaliamman temple tower, bumboats with painted eyes, Deepavali lights, elephants and giraffes at the zoo, a koel at dawn |
-| Tokyo | Shibuya, Asakusa, Ueno | Sensō-ji's hall, pagoda and Kaminarimon gate, the lantern lane of Nakamise, neon and screens in Shibuya, vending machines, glowing konbini, trains on the real lines, pandas, cherry blossom in spring, autumn leaves, winter illuminations |
-| Sydney | Circular Quay, Bondi Beach, Newtown | The harbour bridge's arch, green-and-yellow ferries, beach umbrellas and towels in summer, palms, jacarandas in late spring, gulls |
-| New York | West Village, Times Square, DUMBO | Times Square's signs and screens, the bridges over the East River, rooftop water towers, yellow cabs, food carts, bare trees and Christmas lights in winter |
-| Shanghai | The Bund, Yu Garden, Former French Concession | The Pudong skyline across the Huangpu, the Huxinting teahouse, cruise boats, red lanterns, plane-tree avenues turning gold, tai chi at dawn and square dancing after dinner, lots of e-bikes |
+| Singapore | Chinatown, Clarke Quay, Little India, Singapore Zoo | Rainbow shophouse rows with clay-tile roofs and five-foot ways, a toy Buddha Tooth Relic Temple, lantern lanes, hawker centre tables, the Sri Veeramakaliamman temple tower, bumboats with painted eyes, Deepavali lights, elephants and giraffes at the zoo, a koel at dawn |
+| Tokyo | Shibuya, Asakusa, Ueno | Sensō-ji's hall, pagoda and Kaminarimon gate, Bentendo on Shinobazu pond, the scramble crossing, the lantern lane of Nakamise, neon and screens in Shibuya, vending machines, glowing konbini, trains on the real lines, pandas, cherry blossom in spring, autumn leaves, winter illuminations |
+| Sydney | Circular Quay, Bondi Beach, Newtown | Sandstone around the quay, the harbour bridge's arch, Bondi Icebergs' ocean pool, New Year's Eve fireworks at 9 pm and midnight, green-and-yellow ferries, beach umbrellas and towels in summer, palms, jacarandas in late spring, gulls |
+| New York | West Village, Times Square, DUMBO | Brick walk-ups, Times Square's signs, screens and red steps (and confetti at midnight on New Year's Eve), Jane's Carousel, the bridges over the East River, rooftop water towers, yellow cabs, food carts, bare trees and Christmas lights in winter |
+| Shanghai | The Bund, Yu Garden, Former French Concession | The Pudong skyline across the Huangpu, the Huxinting teahouse and its zigzag bridge, shikumen lanes, cruise boats, red lanterns, plane-tree avenues turning gold, tai chi at dawn and square dancing after dinner, lots of e-bikes |
 
 Culture comes from places, food, transport, buildings and festivals; the
 townsfolk are the same friendly design everywhere.
@@ -53,10 +57,20 @@ Tests:
 npm test
 ```
 
+Visual smoke checks (each city by day and night, following someone, New
+Year's fireworks, snow, and, against a built site, an offline reload), with
+screenshots in `e2e/out/`. Start `npm run dev` first, or pass a built site's
+address:
+
+```bash
+npm run e2e
+```
+
 ## Publish it (GitHub Pages)
 
-`.github/workflows/pages.yml` tests, builds and publishes the site on every
-push to `main`. The site appears at `https://<user>.github.io/<repo>/` (the
+`.github/workflows/pages.yml` tests, builds, runs the visual smoke checks
+against the built site, and publishes it on every push to `main` (the
+screenshots are kept with each run). The site appears at `https://<user>.github.io/<repo>/` (the
 workflow sets the base path from the repository's name).
 
 ## Using it
@@ -64,16 +78,20 @@ workflow sets the base path from the repository's name).
 | Control | What it does |
 |---|---|
 | Drag, scroll, right-drag | Look around, zoom, tilt and turn |
+| Click or tap someone | Follow them: the camera keeps them in view and a caption says what they're up to ("Heading to Maxwell Food Centre", "Having lunch at…"). Stop, Esc or dragging the map lets them go. |
 | **Places** | Pick a city and neighbourhood |
 | **Weather** | Live (from the real sky) or choose clear, rain or snow |
-| **Time** | Live (the local time there), quick picks, or a slider for any time of day; pick a day of the week; **Watch a day** plays 24 hours in a minute |
+| **Time** | Live (the local time there), quick picks, or a slider for any time of day; pick a day of the week; **Watch a day** plays 24 hours in a minute; **Notes** on or off (little notes on what's happening: the lunch rush, the zoo closing, bars filling up, rain starting, a festival, fireworks soon) |
+| **Install** | Shown when your browser can install it as an app |
 | **Sound** | Turn sound on or off and mix rain, city, people, nature and lo-fi |
 | **Drift** | The camera slowly turns, like a diorama on a turntable |
 | **Focus** (or press F) | Hide every control. Move the mouse to get them back; Esc also works. |
 
 The address bar is always a link to what you're looking at, for example
-`#tokyo/ueno?t=21.5&d=5` (Ueno at 9:30 pm on a Friday). Zoom right in to see
-the townsfolk's faces.
+`#tokyo/ueno?t=21.5&d=5` (Ueno at 9:30 pm on a Friday). Add a date to visit
+another day of the year: `#sydney/circular-quay?t=23.9&date=2026-12-31` is
+New Year's Eve on the harbour, a few minutes before the fireworks (seasons and
+festivals follow the date too). Zoom right in to see the townsfolk's faces.
 
 Try **Singapore Zoo** at 11:00 and then at 23:00, or **Clarke Quay** at noon
 and then on Friday at 23:00: the zoo empties at closing time and the crowds move
@@ -98,9 +116,28 @@ Concession for the tai chi at dawn and dancing after dinner.
 - **Traffic** follows a daily rhythm, with more of it near busy places, each
   city's taxis and (in Shanghai especially) e-bikes. Car parks fill when places
   nearby are busy. Trains run on the real surface railways.
-- **Night**: streetlights with pools of warm light, and lit windows that follow
-  what each building is (homes glow in the evening, offices go dark late, the
-  zoo and museums are dark after closing).
+- **Buildings like a miniature model of the real place**: each footprint from
+  the map, with a facade that suits it: glass towers, New York brick walk-ups,
+  Singapore shophouses with clay roofs and shuttered windows, Tokyo's tiled
+  concrete with balconies, Shanghai's grey-brick shikumen, Sydney sandstone, and
+  plain rendered blocks. Real colours come from the map where it knows them.
+  Buildings with shops get shopfronts and striped awnings at street level, and
+  roofs have air-conditioning units, little gardens and (in New York) water
+  towers.
+- **Night**: each city has its own night light (warm amber in Singapore, violet
+  in Tokyo, teal in Sydney…), streetlights with pools of warm light, and
+  windows that light one by one, following what each building is (homes glow in
+  the evening, offices go dark late, the zoo and museums are dark after
+  closing).
+- **Zebra crossings** at junctions with main roads, and the Shibuya scramble's
+  diagonals.
+- **New Year's Eve**, as each city does it: fireworks over Sydney Harbour (9 pm
+  and midnight) and over the water in Singapore and New York, confetti in Times
+  Square, temple bells in Tokyo, the Customs House clock in Shanghai. Crowds
+  gather by the water through the evening and face the show; booms arrive a
+  moment after each burst.
+- **Snow** settles while it snows (live or chosen): roofs, streets, tree tops and
+  car roofs whiten, and it slowly melts once it stops.
 - **Seasons and festivals by the real date**: cherry blossom, autumn leaves,
   bare winter trees and jacarandas; lanterns for Lunar New Year and the
   Mid-Autumn Festival, Deepavali lights, Christmas trees in lights, Tokyo's
@@ -126,17 +163,25 @@ Concession for the tai chi at dawn and dancing after dinner.
 - `src/world.ts`: builds the neighbourhood once and runs it every frame; only
   what's on screen is drawn, and nothing is rebuilt while you look around.
 - `src/culture/`: each city's theme (`themes.ts`), seasons and festival dates
-  (`calendar.ts`), props placed from the real map (`props.ts`), and landmarks,
-  bridges and zoo animals (`landmarks.ts`).
+  (`calendar.ts`), building facades (`facades.ts`), props placed from the real
+  map (`props.ts`), zebra crossings (`crossings.ts`), New Year's Eve
+  (`fireworks.ts`), and landmarks, bridges and zoo animals (`landmarks.ts`).
 - `src/life/`: places and typical hours (`places.ts`, `schedule.ts`), walking
   and routing (`path.ts`), the crowd (`crowd.ts`), lit windows (`windows.ts`),
-  trains (`trains.ts`), and birds, boats, streetlights and parked cars
-  (`ambient.ts`).
+  trains (`trains.ts`), birds, boats, streetlights and parked cars
+  (`ambient.ts`), captions for whoever you follow (`captions.ts`), snow cover
+  (`snow.ts`), and where fireworks go up and crowds watch (`viewing.ts`).
+- `src/notes.ts`: the little notes on what's happening.
 - `src/map.ts`: OpenFreeMap's light style recoloured into pastels that blend
-  day → dusk → night, the diorama's soft edge, and the buildings.
-- `src/scene/`: a three.js scene drawn inside MapLibre as a custom 3D layer, so
-  buildings hide whatever is behind them. Toys and landmarks are built from
-  simple shapes (`models.ts`, `landmarks.ts`); no downloaded assets.
+  day → dusk → night (and white under snow), and the diorama's soft edge.
+- `src/scene/`: a three.js scene drawn inside MapLibre as a custom 3D layer.
+  Buildings are extruded from their footprints with facade textures drawn in
+  code and windows lit in the shader (`buildings.ts`); toys and landmarks are
+  built from simple shapes (`models.ts`, `landmarks.ts`); fireworks are glowing
+  points (`fireworks.ts`). No downloaded assets.
+- `public/sw.js`: the service worker that makes it open instantly and work
+  offline (the page network-first, built files cache-first, map tiles from the
+  cache while refreshing in the background; weather is never cached).
 - `src/audio.ts`: every sound is synthesised with Web Audio (no recordings, no
   licensing).
 - `src/sky.ts`, `src/weather.ts`: the sun, and live weather from Open-Meteo.
@@ -163,5 +208,9 @@ Concession for the tai chi at dawn and dancing after dinner.
   landmarks' images are protected for commercial use (the Sydney Opera House
   is deliberately left out); check before selling merchandise or ads that
   feature them.
-- Ideas: a desktop wallpaper version, more cities, New Year's Eve fireworks,
-  real-time transit where open data exists.
+- Facades are chosen by kind of building and city, so a building looks like
+  its type, not necessarily like the actual building there.
+- Fireworks and snow show only when the date (real, or in a link) and the
+  weather call for them.
+- Ideas: a desktop wallpaper version, more cities, Lunar New Year and other
+  festival shows, real-time transit where open data exists.

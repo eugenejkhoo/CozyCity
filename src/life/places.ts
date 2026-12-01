@@ -35,6 +35,12 @@ export interface Place {
   category: Category;
   /** How many people this kind of place draws at its busiest, relative to a café (1). */
   weight: number;
+  /** Its name on the map, when it has one. */
+  name?: string;
+  /** People here face this point (a fireworks show) rather than the place itself. */
+  face?: { lng: number; lat: number };
+  /** A spot that only fills for an event (watching the fireworks). */
+  event?: 'show';
 }
 
 /** Relative pull of each category at its busiest. */
@@ -128,12 +134,12 @@ export function categorize(cls: string, subclass = ''): Category | null {
   }
 }
 
-export function toPlace(lng: number, lat: number, cls: string, subclass?: string): Place | null {
+export function toPlace(lng: number, lat: number, cls: string, subclass?: string, name?: string): Place | null {
   const category = categorize(cls, subclass);
   if (!category) return null;
   // Nightclubs pull bigger crowds than an ordinary bar.
   const weight = WEIGHT[category] * (subclass === 'nightclub' ? 2 : 1);
-  return { lng, lat, category, weight };
+  return name ? { lng, lat, category, weight, name } : { lng, lat, category, weight };
 }
 
 /** Places drawn outdoors are emptied by rain; indoor ones barely notice. */

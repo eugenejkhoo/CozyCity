@@ -89,6 +89,22 @@ export class Soundscape {
     this.apply();
   }
 
+  /** A firework: a soft low thump and sometimes a crackle. `near` 0 … 1, `pan` -1 … 1, `delay` in seconds. */
+  boom(near: number, pan: number, delay = 0): void {
+    if (!this.ac || !this.running) return;
+    const at = this.ac.currentTime + 0.05 + delay;
+    const out = this.panned(this.ch.city, pan);
+    const thump = this.noise('brown');
+    thump.connect(this.filter('lowpass', 160)).connect(this.envelope(0.6 * near, 0.008, 1.3, at)).connect(out);
+    thump.stop(at + 1.5);
+    this.tone(out, 'sine', 85, 38, at, 0.7, 0.3 * near);
+    if (Math.random() < 0.5) {
+      const crackle = this.noise('white');
+      crackle.connect(this.filter('highpass', 3500)).connect(this.envelope(0.045 * near, 0.25, 1.1, at + 0.35)).connect(out);
+      crackle.stop(at + 1.9);
+    }
+  }
+
   private has(a: Accent): boolean {
     return this.accents.includes(a);
   }

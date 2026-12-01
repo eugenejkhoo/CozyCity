@@ -113,7 +113,8 @@ export function buildAreaData(features: TileFeature[], area: Area): AreaData {
         if (metres({ lng, lat }, centre) > R) break;
         const sub = String(f.props.subclass ?? '');
         if (sub === 'convenience') d.stores.push({ lng, lat });
-        const place = toPlace(lng, lat, cls, sub);
+        const name = String(f.props.name_en ?? f.props.name ?? '').trim();
+        const place = toPlace(lng, lat, cls, sub, name || undefined);
         if (!place) break;
         const key = `${place.category}:${lng.toFixed(5)}:${lat.toFixed(5)}`;
         if (seen.has(key)) break;

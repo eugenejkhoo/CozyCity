@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Cozy City</title>
     <meta name="description" content="Cozy little dioramas of real neighbourhoods in Singapore, Tokyo, Sydney, New York and Shanghai: townsfolk, traffic, festivals, real weather and time, and a soft generated soundscape." />
+    <meta name="theme-color" content="#f6efe8" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="icon" href="%BASE_URL%icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Cozy City" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
   </head>
@@ -33,9 +39,15 @@
       <button data-panel="sound" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg><span>Sound</span></button>
       <button id="drift" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg><span>Drift</span></button>
       <button id="focus"><svg viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Focus</span></button>
+      <button id="install" hidden title="Install Cozy City as an app"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg><span>Install</span></button>
     </nav>
 
     <div id="pop" class="glass ui" role="dialog" hidden></div>
+    <div id="follow" class="glass ui" role="status" aria-live="polite" hidden>
+      <span id="follow-dot" aria-hidden="true"></span><span id="follow-text"></span>
+      <button id="follow-stop" class="chip">Stop</button>
+    </div>
+    <div id="toast" class="glass" role="status" aria-live="polite"></div>
     <button id="unfocus" class="glass" hidden>Show controls</button>
 
     <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">

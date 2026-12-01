@@ -325,8 +325,11 @@ export interface BuiltMeshes {
   owners: Int32Array[];
 }
 
-/** Build every building of a neighbourhood into a handful of meshes (one per facade style, shops, roofs). */
-export function buildBuildings(specs: BuildingSpec[], toLocal: (lng: number, lat: number) => { x: number; z: number }): BuiltMeshes {
+/** Each facade style's (and the roofs') merged geometry, and which building each vertex belongs to. */
+export function buildingGeometry(
+  specs: BuildingSpec[],
+  toLocal: (lng: number, lat: number) => { x: number; z: number },
+): { style: Style | 'roof'; geometry: THREE.BufferGeometry; owner: Int32Array }[] {
   const byStyle = new Map<Style, Builder>();
   const get = (s: Style) => {
     let b = byStyle.get(s);
@@ -351,20 +354,21 @@ export function buildBuildings(specs: BuildingSpec[], toLocal: (lng: number, lat
     }
     roof(roofs, pts, s.height, colour.set(s.choice.roof), s.index);
   }
-  const meshes: THREE.Mesh[] = [];
-  const owners: Int32Array[] = [];
+  const out: { style: Style | 'roof'; geometry: THREE.BufferGeometry; owner: Int32Array }[] = [];
   for (const style of [...FACADES, 'shop'] as Style[]) {
     const b = byStyle.get(style);
-    if (!b || !b.idx.length) continue;
-    const { geometry, owner } = b.geometry();
-    const mesh = new THREE.Mesh(geometry, facadeMaterial(style));
-    mesh.frustumCulled = false;
-    meshes.push(mesh);
-    owners.push(owner);
+    if (b?.idx.length) out.push({ style, ...b.geometry() });
   }
-  if (roofs.idx.length) {
-    const { geometry, owner } = roofs.geometry();
-    const mesh = new THREE.Mesh(geometry, roofMaterial());
+  if (roofs.idx.length) out.push({ style: 'roof', ...roofs.geometry() });
+  return out;
+}
+
+/** Build every building of a neighbourhood into a handful of meshes (one per facade style, shops, roofs). */
+export function buildBuildings(specs: BuildingSpec[], toLocal: (lng: number, lat: number) => { x: number; z: number }): BuiltMeshes {
+  const meshes: THREE.Mesh[] = [];
+  const owners: Int32Array[] = [];
+  for (const { style, geometry, owner } of buildingGeometry(specs, toLocal)) {
+    const mesh = new THREE.Mesh(geometry, style === 'roof' ? roofMaterial() : facadeMaterial(style));
     mesh.frustumCulled = false;
     meshes.push(mesh);
     owners.push(owner);

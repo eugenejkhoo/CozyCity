@@ -373,7 +373,8 @@ export class Crowd {
     return this.outdoors(spot.lng, spot.lat) ? spot : { lng: centre.lng, lat: centre.lat };
   }
 
-  private arrived(p: Person): boolean {
+  /** At their destination (or the end of their route). */
+  arrived(p: Person): boolean {
     return p.leg >= p.route.length - 1;
   }
 
@@ -415,8 +416,10 @@ export class Crowd {
     const plaza = place?.category === 'plaza';
     p.facing = plaza
       ? Math.PI / 2 // everyone faces the same way in a formation
-      : place
-        ? Math.atan2(place.lat - p.spot.lat, (place.lng - p.spot.lng) * Math.cos((p.spot.lat * Math.PI) / 180)) + (this.rand() - 0.5) * 1.2
+      : place?.face
+        ? Math.atan2(place.face.lat - p.spot.lat, (place.face.lng - p.spot.lng) * Math.cos((p.spot.lat * Math.PI) / 180)) + (this.rand() - 0.5) * 0.5
+        : place
+          ? Math.atan2(place.lat - p.spot.lat, (place.lng - p.spot.lng) * Math.cos((p.spot.lat * Math.PI) / 180)) + (this.rand() - 0.5) * 1.2
         : this.rand() * Math.PI * 2;
     p.stayPose = plaza ? (this.hour < 12 ? 'taichi' : 'dance') : this.pickPose(place?.category);
     p.stay = (20 + this.rand() * 70) * (plaza ? 3 : 1);

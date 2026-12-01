@@ -7,6 +7,10 @@ import { darkness, sunAltitude } from './sky.ts';
 import { metres } from './sim.ts';
 import { FALLBACK, fetchWeather, PRESET_WEATHER, type Weather } from './weather.ts';
 import { World } from './world.ts';
+import { caption } from './life/captions.ts';
+import type { Person } from './life/crowd.ts';
+import { Notes } from './notes.ts';
+import { newYearNotes, nextShow } from './culture/fireworks.ts';
 
 /** 'live' follows the real clock where you're looking; a number is a chosen local hour (0–24). */
 type TimeMode = 'live' | number;
@@ -31,6 +35,10 @@ interface Saved {
   day: DayMode;
   weather: WeatherMode;
   drift: boolean;
+  /** Little notes about what's happening. */
+  notes: boolean;
+  /** The "tap someone to follow them" tip has been shown. */
+  tipped: boolean;
 }
 const saved: Partial<Saved> = (() => {
   try {
@@ -40,7 +48,17 @@ const saved: Partial<Saved> = (() => {
   }
 })();
 
-/** Links look like #tokyo/ueno?t=21.5&d=5&w=rain. */
+/** A date chosen in the link (&date=2026-12-31), for New Year's Eve, festivals and seasons. Links only; never saved. */
+type DateChoice = { year: number; month: number; day: number };
+function dateFromHash(): DateChoice | null {
+  const m = location.hash.match(/[?&]date=(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  return month >= 0 && month < 12 && day >= 1 && day <= 31 ? { year, month, day } : null;
+}
+let dateChoice = dateFromHash();
+
+/** Links look like #tokyo/ueno?t=21.5&d=5&w=rain (and &date=2026-12-31). */
 function fromHash(): Partial<Saved> {
   const m = location.hash.match(/^#([\w-]+)(?:\/([\w-]+))?(?:\?(.*))?$/);
   if (!m) return {};
@@ -61,6 +79,8 @@ let timeMode: TimeMode = typeof start.time === 'number' ? start.time : 'live';
 let dayMode: DayMode = typeof start.day === 'number' ? start.day : 'today';
 let weatherMode: WeatherMode = start.weather && (start.weather === 'live' || start.weather in PRESET_WEATHER) ? start.weather : 'live';
 let drift = start.drift ?? false;
+let notesOn = start.notes ?? true;
+let tipped = start.tipped ?? false;
 /** Running time-lapse: the hour shown and where it started. */
 let lapse: { hour: number; from: number } | null = null;
 let live: Weather = { ...FALLBACK, utcOffset: solarOffset(area.lng) };
@@ -69,7 +89,7 @@ let loading = true;
 
 function save(): void {
   try {
-    localStorage.setItem('cozy-city', JSON.stringify({ city: city.id, area: area.id, time: timeMode, day: dayMode, weather: weatherMode, drift }));
+    localStorage.setItem('cozy-city', JSON.stringify({ city: city.id, area: area.id, time: timeMode, day: dayMode, weather: weatherMode, drift, notes: notesOn, tipped }));
   } catch {
     /* private mode: fine, nothing remembered */
   }
@@ -78,6 +98,7 @@ function save(): void {
   if (timeMode !== 'live') q.set('t', String(timeMode));
   if (dayMode !== 'today') q.set('d', String(dayMode));
   if (weatherMode !== 'live') q.set('w', weatherMode);
+  if (dateChoice) q.set('date', `${dateChoice.year}-${String(dateChoice.month + 1).padStart(2, '0')}-${String(dateChoice.day).padStart(2, '0')}`);
   const hash = `#${city.id}/${area.id}${q.size ? `?${q}` : ''}`;
   if (location.hash !== hash) history.replaceState(null, '', hash);
 }
@@ -134,6 +155,7 @@ function curtain(on: boolean, text = ''): void {
 }
 
 async function enterArea(c: City, a: Area, fade = true): Promise<void> {
+  follow(null);
   city = c;
   area = a;
   loading = true;
@@ -165,9 +187,18 @@ function currentWeather(): Weather {
   return weatherMode === 'live' ? live : { ...live, ...PRESET_WEATHER[weatherMode] };
 }
 
-/** The place's local clock (as a Date whose UTC fields read as local time). */
+/** The place's local clock (as a Date whose UTC fields read as local time), on the chosen date if there is one. */
 function localNow(): Date {
-  return new Date(Date.now() + currentWeather().utcOffset * 1000);
+  const now = new Date(Date.now() + currentWeather().utcOffset * 1000);
+  if (dateChoice) now.setUTCFullYear(dateChoice.year, dateChoice.month, dateChoice.day);
+  return now;
+}
+
+/** The local calendar date shown (a time-lapse past midnight is the next day). */
+function shownDate(): { month: number; day: number } {
+  const d = localNow();
+  if (lapse && lapse.hour >= 24) d.setUTCDate(d.getUTCDate() + 1);
+  return { month: d.getUTCMonth(), day: d.getUTCDate() };
 }
 
 function shownHour(): number {
@@ -179,7 +210,7 @@ function shownHour(): number {
 
 function shownDay(): number {
   const today = localNow().getUTCDay();
-  const base = dayMode === 'today' ? today : dayMode;
+  const base = dayMode === 'today' || dateChoice ? today : dayMode;
   // A time-lapse that runs past midnight carries on into the next day.
   return lapse && lapse.hour >= 24 ? (base + 1) % 7 : base;
 }
@@ -199,12 +230,14 @@ function instant(): Date {
   return new Date(midnight + shownHour() * 3600_000 - currentWeather().utcOffset * 1000);
 }
 
+let paletteSnow = 0;
 function updateSky(force = false): void {
   const alt = sunAltitude(instant(), area.lat, area.lng);
   const d = Math.round(darkness(alt) * 100) / 100;
   if (!force && Math.abs(d - dark) < 0.01) return;
   dark = d;
-  if (styleReady) applyPalette(map, dark, world.theme);
+  if (styleReady) applyPalette(map, dark, world.theme, Math.max(0, world.snow));
+  paletteSnow = Math.max(0, world.snow);
   document.body.classList.toggle('night', dark > 0.6);
 }
 
@@ -230,7 +263,9 @@ function renderInfo(): void {
   const w = currentWeather();
   $('place').textContent = area.name;
   $('city').textContent = city.name;
-  const day = dayMode === 'today' && !lapse ? '' : ` · ${DAYS[shownDay()]}`;
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const sd = shownDate();
+  const day = dateChoice ? ` · ${DAYS[shownDay()]} ${sd.day} ${MONTHS[sd.month]}` : dayMode === 'today' && !lapse ? '' : ` · ${DAYS[shownDay()]}`;
   const chosen = lapse ? ' (watching a day)' : timeMode === 'live' ? '' : ' (chosen)';
   $('clock').textContent = `${clockText(shownHour())}${day}${chosen}`;
   const temp = w.temperature === null ? '' : ` · ${Math.round(w.temperature)}°`;
@@ -275,8 +310,17 @@ function frame(now: number): void {
 
   const w = currentWeather();
   const precipitation = w.mood === 'snow' ? 'snow' : ['rain', 'drizzle', 'storm'].includes(w.mood) ? 'rain' : 'none';
-  if (drift && !map.isMoving()) map.setBearing(map.getBearing() + dt * 1.2);
-  world.frame(dt, { dark: Math.max(0, dark), precipitation, intensity: w.intensity, moment: moment(), pace: lapse ? LAPSE_PACE : 1 });
+  if (drift && !followed && !map.isMoving()) map.setBearing(map.getBearing() + dt * 1.2);
+  world.frame(dt, { dark: Math.max(0, dark), precipitation, intensity: w.intensity, moment: moment(), pace: lapse ? LAPSE_PACE : 1, date: shownDate() });
+  // Booms, a moment after each burst (sound is slower than light), panned to where it is on screen.
+  for (const b of world.takeBangs()) {
+    const s = map.project([b.lng, b.lat]);
+    const c = map.getCenter();
+    const away = metres(b, { lng: c.lng, lat: c.lat });
+    sound.boom(Math.max(0.25, 1 - away / 1500) * b.size, Math.max(-0.8, Math.min(0.8, (s.x / innerWidth) * 2 - 1)), Math.min(2.5, away / 340));
+  }
+  if (Math.abs(Math.max(0, world.snow) - paletteSnow) > 0.03) updateSky(true);
+  if (followed) followCamera(dt, now);
 
   perf.frames++;
   if (now - perf.since > 4000) {
@@ -296,6 +340,8 @@ function frame(now: number): void {
     $('tint').style.background =
       precipitation === 'rain' ? `rgba(140, 150, 210, ${0.03 + w.intensity * 0.06})` : w.mood === 'fog' ? 'rgba(240,240,245,0.25)' : 'transparent';
     sound.setScene({ kind: precipitation, intensity: w.intensity }, Math.max(0, dark), world.view, world.accents);
+    if (followed) renderFollow();
+    if (!loading) tellNotes(now, precipitation);
   }
 }
 requestAnimationFrame(frame);
@@ -336,7 +382,7 @@ function renderPanel(name: string): void {
       <label class="slider"><span id="time-out">${clockText(hour)}</span>
         <input type="range" id="time" min="0" max="23.75" step="0.25" value="${hour}" aria-label="Time of day"></label>
       <div class="chips days">${chip('Today', dayMode === 'today', 'data-day="today"')}${DAYS.map((d, i) => chip(d, dayMode === i, `data-day="${i}"`)).join('')}</div>
-      <div class="chips" style="margin-top:12px">${chip(lapse ? 'Stop watching' : 'Watch a day', !!lapse, 'data-lapse="toggle"', lapse ? '' : `24 hours in ${LAPSE_SECONDS} seconds`)}</div>
+      <div class="chips" style="margin-top:12px">${chip(lapse ? 'Stop watching' : 'Watch a day', !!lapse, 'data-lapse="toggle"', lapse ? '' : `24 hours in ${LAPSE_SECONDS} seconds`)}${chip(notesOn ? 'Notes on' : 'Notes off', notesOn, 'data-notes="toggle"', 'Little notes on what\'s happening')}</div>
       <p class="note">Light, crowds, traffic and lit windows follow the time and day: offices fill on weekday mornings, the zoo empties at closing, bars fill after dark (busiest on Friday and Saturday).</p>`;
   } else if (name === 'sound') {
     const on = sound.running;
@@ -391,10 +437,16 @@ pop.addEventListener('click', async (e) => {
     updateSky(true);
   } else if (t.dataset.day) {
     dayMode = t.dataset.day === 'today' ? 'today' : Number(t.dataset.day);
+    if (dateChoice) {
+      dateChoice = null;
+      void enterArea(city, area);
+    }
   } else if (t.dataset.lapse) {
     if (lapse) lapse = null;
     else startLapse();
     updateSky(true);
+  } else if (t.dataset.notes) {
+    notesOn = !notesOn;
   } else if (t.dataset.sound) {
     if (sound.running) await sound.pause();
     else await sound.start();
@@ -437,10 +489,13 @@ driftBtn.addEventListener('click', () => {
 addEventListener('hashchange', () => {
   const h = fromHash();
   const next = findArea(h.city, h.area);
+  const nextDate = dateFromHash();
+  const dateChanged = JSON.stringify(nextDate) !== JSON.stringify(dateChoice);
+  dateChoice = nextDate;
   if (typeof h.time === 'number') timeMode = h.time;
   if (typeof h.day === 'number') dayMode = h.day;
   if (h.weather) weatherMode = h.weather;
-  if (next.area.id !== area.id || next.city.id !== city.id) void enterArea(next.city, next.area);
+  if (next.area.id !== area.id || next.city.id !== city.id || dateChanged) void enterArea(next.city, next.area);
   updateSky(true);
   renderInfo();
 });
@@ -467,7 +522,8 @@ addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).matches('input, textarea')) return;
   if (e.key === 'f' || e.key === 'F') setFocus(!document.body.classList.contains('focus'));
   if (e.key === 'Escape') {
-    if (!pop.hidden) {
+    if (followed) follow(null);
+    else if (!pop.hidden) {
       pop.hidden = true;
       openPanel = null;
     } else setFocus(false);
@@ -476,6 +532,150 @@ addEventListener('keydown', (e) => {
 
 addEventListener('resize', () => map.setMinZoom(minZoomFor(area)));
 renderInfo();
+
+/* ---------- follow a townsperson ---------- */
+
+let followed: Person | null = null;
+let followSince = 0;
+const followBox = $('follow');
+
+function follow(p: Person | null, how = ''): void {
+  followed = p;
+  followSince = performance.now();
+  document.body.classList.toggle('following', !!p);
+  followBox.hidden = !p;
+  if (p) {
+    pop.hidden = true;
+    openPanel = null;
+    renderFollow(how);
+  }
+}
+
+function renderFollow(prefix = ''): void {
+  if (!followed) return;
+  $('follow-dot').style.background = followed.colour;
+  const text = caption(world.doing(followed), world.placeList, shownHour());
+  $('follow-text').textContent = prefix ? `${prefix} ${text[0].toLowerCase()}${text.slice(1)}` : text;
+}
+
+/** Keep them in view: glide after them, turning to look where they're going. */
+function followCamera(dt: number, now: number): void {
+  const p = followed!;
+  const at = world.whereIs(p);
+  const doing = world.doing(p);
+  if (!at || (doing.leaving && p.alpha < 0.7)) {
+    // Home: on to someone nearby.
+    const c = map.getCenter();
+    const next = world.nearestPerson(c.lng, c.lat, p);
+    follow(next, 'They went home. Now someone nearby:');
+    if (!next) showToast('They went home.');
+    return;
+  }
+  const c = map.getCenter();
+  const k = 1 - Math.exp(-dt * 3);
+  // Look where they're going; once they stop, over their shoulder at what they're facing,
+  // so they're never hidden behind the building in front of them.
+  let bearing = map.getBearing();
+  const want = 90 - (at.heading * 180) / Math.PI;
+  const diff = ((want - bearing + 540) % 360) - 180;
+  bearing += diff * (1 - Math.exp(-dt * (at.walking ? 0.7 : 0.5)));
+  // Ease in close for the first couple of seconds; after that the zoom is yours.
+  const easing = now - followSince < 2500;
+  map.jumpTo({
+    center: [c.lng + (at.lng - c.lng) * k, c.lat + (at.lat - c.lat) * k],
+    bearing,
+    ...(easing ? { zoom: map.getZoom() + (Math.max(19.2, Math.min(map.getZoom(), 20)) - map.getZoom()) * k, pitch: map.getPitch() + (48 - map.getPitch()) * k } : {}),
+  });
+}
+
+map.on('click', (e) => {
+  const p = world.pickPerson(e.point.x, e.point.y);
+  if (p) follow(p);
+});
+map.on('dragstart', () => follow(null));
+$('follow-stop').addEventListener('click', () => follow(null));
+// A pointing hand over people you can follow.
+let hoverAt = 0;
+map.on('mousemove', (e) => {
+  const now = performance.now();
+  if (now - hoverAt < 120) return;
+  hoverAt = now;
+  $('map').classList.toggle('pickable', !!world.pickPerson(e.point.x, e.point.y));
+});
+
+/* ---------- notes ---------- */
+
+const notes = new Notes();
+const toast = $('toast');
+let toastTimer = 0;
+function showToast(text: string): void {
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast.classList.remove('show'), 6500);
+}
+const startedAt = performance.now();
+/** New Year's Eve notes (temple bells, the ball drop, Happy New Year) on the nights they belong to. */
+function specialNotes(): { at: number; id: string; text: string }[] {
+  const d = shownDate();
+  if (d.month === 11 && d.day === 31) return newYearNotes(city.theme, area.id).filter((n) => n.at > 12);
+  if (d.month === 0 && d.day === 1) return newYearNotes(city.theme, area.id).filter((n) => n.at < 12);
+  return [];
+}
+function tellNotes(now: number, precipitation: 'none' | 'rain' | 'snow'): void {
+  const local = localNow();
+  const note = notes.check(
+    {
+      hour: shownHour(),
+      weekday: shownDay(),
+      day: dayMode === 'today' && timeMode === 'live' && !lapse ? local.toISOString().slice(0, 10) : `d${shownDay()}`,
+      area: area.id,
+      categories: new Set(world.placeList.map((p) => p.category)),
+      precipitation,
+      festivals: world.festivals.filter((f) => f.id !== 'lanterns').map((f) => f.name),
+      fireworks: nextShow(city.theme, area.id, shownDate(), shownHour()),
+      specials: specialNotes(),
+    },
+    now / 1000,
+  );
+  if (note && notesOn && !document.body.classList.contains('focus')) showToast(note.text);
+  else if (!tipped && now - startedAt > 25_000 && map.getZoom() > 17) {
+    tipped = true;
+    save();
+    showToast('Tip: tap anyone to follow them around.');
+  }
+}
+
+/* ---------- an app you can install, that opens instantly and works offline ---------- */
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}sw.js`)
+    .then(async () => {
+      // Hand over what this first visit already loaded (the app, this neighbourhood's map), so it's kept too.
+      const sw = (await navigator.serviceWorker.ready).active;
+      const send = () =>
+        sw?.postMessage({ warm: performance.getEntriesByType('resource').map((e) => e.name).filter((u) => /tiles\.openfreemap\.org|fonts\.g|\/assets\//.test(u)) });
+      if (document.readyState === 'complete') setTimeout(send, 8000);
+      else addEventListener('load', () => setTimeout(send, 8000), { once: true });
+    })
+    .catch(() => undefined);
+}
+const installBtn = $<HTMLButtonElement>('install');
+let installPrompt: (Event & { prompt: () => Promise<void> }) | null = null;
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e as typeof installPrompt;
+  installBtn.hidden = false;
+});
+installBtn.addEventListener('click', () => {
+  installBtn.hidden = true;
+  void installPrompt?.prompt();
+  installPrompt = null;
+});
+addEventListener('appinstalled', () => {
+  installBtn.hidden = true;
+});
 
 // Sound keeps playing when the tab is hidden: it's meant to be background company.
 // Only drawing pauses (see the loop), which is where the battery goes.

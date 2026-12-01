@@ -16,6 +16,7 @@ import type { BridgeSpec, LandmarkSpec } from '../culture/landmarks.ts';
 import { pointAt } from '../culture/landmarks.ts';
 import { bridgeTower, chain, landmarkGeometry } from './landmarks.ts';
 import { STRIPE } from '../culture/crossings.ts';
+import { Fireworks } from './fireworks.ts';
 import { buildBuildings, nightUniforms, setLitShares, type BuildingSpec, type BuiltMeshes } from './buildings.ts';
 import {
   acUnit,
@@ -139,6 +140,8 @@ export class SceneLayer implements CustomLayerInterface {
   private camera = new THREE.Camera();
   private scene = new THREE.Scene();
   private origin = new maplibregl.MercatorCoordinate(0.5, 0.5, 0);
+  /** New Year's Eve fireworks and confetti. */
+  readonly fireworks = new Fireworks();
   private metre = 1;
   private base = new THREE.Matrix4();
   private hemi = new THREE.HemisphereLight('#ffffff', '#f2d9cc', 2.2);
@@ -194,9 +197,10 @@ export class SceneLayer implements CustomLayerInterface {
     this.renderer.autoClear = false;
     this.sun.position.set(0.6, 1, 0.4);
     this.scene.add(this.hemi, this.sun);
+    this.scene.add(this.fireworks.group);
 
     const paint = toon();
-    const glass = toon(undefined, '#e9f4ff');
+    const glass = toon(undefined, '#e9f4ff', false, true);
     const m = this.m;
     m.carBody = instanced(car.body(), paint, MAX.cars + MAX.parked);
     m.carCabin = instanced(car.cabin(), glass, MAX.cars + MAX.parked, false);
@@ -254,6 +258,20 @@ export class SceneLayer implements CustomLayerInterface {
       .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
   }
 
+  /** Where fireworks go up from (local to the neighbourhood), and the square confetti falls on. */
+  setShowSites(sites: { lng: number; lat: number }[], square: { lng: number; lat: number }): void {
+    this.fireworks.setSites(
+      sites.map((s) => this.local(s.lng, s.lat)),
+      this.local(square.lng, square.lat),
+    );
+  }
+
+  /** Local metres back to a map position. */
+  toLngLat(x: number, z: number): { lng: number; lat: number } {
+    const p = new maplibregl.MercatorCoordinate(this.origin.x + x * this.metre, this.origin.y + z * this.metre, 0).toLngLat();
+    return { lng: p.lng, lat: p.lat };
+  }
+
   setTheme(theme: Theme): void {
     this.theme = theme;
   }
@@ -294,9 +312,9 @@ export class SceneLayer implements CustomLayerInterface {
       add(list, trunk, toon(undefined, '#ffffff', true), false);
       const plain = list.filter((p) => !p.lights);
       const lit = list.filter((p) => p.lights);
-      if (plain.length) add(plain, canopy, toon());
+      if (plain.length) add(plain, canopy, toon(undefined, '#ffffff', false, true));
       if (lit.length) {
-        add(lit, canopy.clone(), toon(this.treeGlow));
+        add(lit, canopy.clone(), toon(this.treeGlow, '#ffffff', false, true));
         this.litTrees.push({ mesh: this.props.at(-1)!.mesh, day: lit.map((p) => p.colour), night: lit.map((p) => p.lights!) });
       }
     };
@@ -311,13 +329,13 @@ export class SceneLayer implements CustomLayerInterface {
     if (pick('storeglow').length) add(pick('storeglow'), pool(), this.pools.store, false);
     if (pick('hawker').length) add(pick('hawker'), hawker(), toon(undefined, '#ffffff', true));
     if (pick('cafe').length) add(pick('cafe'), cafe(), toon(undefined, '#ffffff', true));
-    if (pick('watertower').length) add(pick('watertower'), waterTower(), toon(undefined, '#ffffff', true));
+    if (pick('watertower').length) add(pick('watertower'), waterTower(), toon(undefined, '#ffffff', true, true));
     if (pick('cart').length) add(pick('cart'), cart(), toon(undefined, '#ffffff', true));
     if (pick('parasol').length) add(pick('parasol'), parasol(), toon(undefined, '#ffffff', true));
     if (pick('towel').length) add(pick('towel'), towel(), toon());
     if (pick('string').length) add(pick('string'), new THREE.CylinderGeometry(0.05, 0.05, 1, 4).rotateZ(Math.PI / 2), toon());
-    if (pick('acunit').length) add(pick('acunit'), acUnit(), toon(undefined, '#ffffff', true));
-    if (pick('garden').length) add(pick('garden'), rooftopGarden(), toon(undefined, '#ffffff', true));
+    if (pick('acunit').length) add(pick('acunit'), acUnit(), toon(undefined, '#ffffff', true, true));
+    if (pick('garden').length) add(pick('garden'), rooftopGarden(), toon(undefined, '#ffffff', true, true));
     if (pick('zebra').length) add(pick('zebra'), new THREE.PlaneGeometry(1, STRIPE.width).rotateX(-Math.PI / 2), toon(), false);
     this.screens = null;
     this.signPools = null;
@@ -349,7 +367,7 @@ export class SceneLayer implements CustomLayerInterface {
       (c as THREE.Mesh).geometry.dispose();
     }
     this.animals = [];
-    const material = toon(this.landmarkGlow, '#ffffff', true);
+    const material = toon(this.landmarkGlow, '#ffffff', true, true);
     for (const l of landmarks) {
       const mesh = new THREE.Mesh(landmarkGeometry(l.kind, l.size, l.height), material);
       const { x, z } = this.local(l.lng, l.lat);

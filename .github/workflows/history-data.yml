@@ -1,0 +1,25 @@
+# Fetches New York's building years for the "Watch it grow" playback, on demand
+# (Actions → Fetch history data → Run workflow). The result is an artifact to
+# review and commit into public/history/.
+name: Fetch history data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/history/nyc.mjs history-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: history-data
+          path: history-out

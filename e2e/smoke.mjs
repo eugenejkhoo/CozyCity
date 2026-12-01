@@ -60,6 +60,40 @@ const CASES = [
       return { caption: r.caption, fails };
     },
   },
+  // A stray turns up in Asakusa: tap it, adopt it, and it's in the shelter.
+  {
+    name: 'adopt-a-stray',
+    hash: 'tokyo/asakusa?t=11&d=6',
+    min: { people: 100 },
+    async extra(page) {
+      const id = await page.evaluate(() => window.__cozy.bringStray(0));
+      if (!id) return { fails: ['no stray came'] };
+      await page.evaluate(() => {
+        const w = window.__cozy.world;
+        for (let i = 0; i < 30; i++) w.pets.step(0.1);
+        const v = w.pets.views()[0];
+        window.__cozy.map.jumpTo({ center: [v.lng, v.lat], zoom: 19.5, pitch: 50 });
+      });
+      await page.waitForTimeout(1500);
+      const pt = await page.evaluate(() => {
+        const v = window.__cozy.world.pets.views()[0];
+        const s = window.__cozy.map.project([v.lng, v.lat]);
+        return { x: s.x, y: s.y };
+      });
+      await page.mouse.click(pt.x, pt.y - 15);
+      await page.waitForTimeout(600);
+      const card = await page.evaluate(() => !document.getElementById('adopt').hidden);
+      if (!card) return { fails: ['tapping the stray did not offer to adopt it'] };
+      await page.click('[data-adopt="yes"]');
+      await page.click('#journal-open');
+      await page.waitForTimeout(400);
+      const r = await page.evaluate(() => ({ pets: window.__cozy.journal.data.pets.length, cards: document.querySelectorAll('#journal .pet').length }));
+      const fails = [];
+      if (r.pets !== 1) fails.push(`${r.pets} pets adopted, expected 1`);
+      if (r.cards !== 1) fails.push(`the shelter shows ${r.cards} pets`);
+      return { adopted: id, fails };
+    },
+  },
   // A link to New Year's Eve in Sydney: fireworks over the harbour and a crowd by the water.
   {
     name: 'sydney-new-year-fireworks',

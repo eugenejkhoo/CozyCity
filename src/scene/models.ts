@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const at = (g: THREE.BufferGeometry, x: number, y: number, z: number) => g.translate(x, y, z);
+export const at = (g: THREE.BufferGeometry, x: number, y: number, z: number) => g.translate(x, y, z);
 /** mergeGeometries needs all parts indexed or none; make them all non-indexed. */
 const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
 
@@ -111,7 +111,7 @@ export const car = {
 };
 
 /** Paint every vertex of a geometry one colour (multiplied with the instance colour). */
-function paint(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   const c = new THREE.Color(hex);
   const n = g.attributes.position.count;
   const arr = new Float32Array(n * 3);
@@ -120,7 +120,7 @@ function paint(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   return g;
 }
 
-const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map(flat))!;
+export const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map(flat))!;
 
 /**
  * Townsfolk: a chubby rounded body, a big round head with two dot eyes and

@@ -23,6 +23,8 @@ import { chooseFacade, seedOf } from './culture/facades.ts';
 import { showAt, showNight, showsOn, viewingCrowd } from './culture/fireworks.ts';
 import { launchSites, viewingPlaces } from './life/viewing.ts';
 import { settleSnow } from './life/snow.ts';
+import { PetLife, type PetView, type ShownPet } from './life/pets.ts';
+import type { Stray } from './culture/strays.ts';
 import { nightUniforms } from './scene/buildings.ts';
 import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
@@ -141,6 +143,9 @@ export class World {
   private sites: { lng: number; lat: number }[] = [];
   private bangs: { lng: number; lat: number; size: number }[] = [];
   snow = -1;
+  /** Strays and your pets in this neighbourhood. */
+  pets: PetLife | null = null;
+  private petViews: PetView[] = [];
   /** Last counts, for the sound. */
   view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
   stats = { cars: 0, people: 0 };
@@ -237,6 +242,7 @@ export class World {
     this.layer.setTheme(theme);
     this.layer.setProps(props);
     const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
+    this.pets = new PetLife(this.graph, { ...centre, radius: area.radius }, data, this.places, landmarks, outdoors, wet, FOLK_KERB, seeded(11 + area.id.length), performance.now() / 1000);
     this.layer.setLandmarks(landmarks, bridgesFrom(data, theme));
     // Miniature-model buildings: each footprint gets the facade, colours and shopfronts that suit it.
     this.layer.setBuildings(
@@ -423,6 +429,41 @@ export class World {
     };
   }
 
+  /* ---------- strays and your pets ---------- */
+
+  /** Let a stray turn up if it's time (from these candidates); returns it if one did. */
+  strayTick(now: number, candidates: Stray[]): Stray | null {
+    return this.pets?.maybeVisit(now, candidates) ?? null;
+  }
+
+  /** Your pets to show napping around this neighbourhood. */
+  showPets(pets: ShownPet[]): void {
+    this.pets?.show(pets);
+  }
+
+  /** The pet drawn nearest a point on screen (within `radius` px), if any. */
+  pickPet(x: number, y: number, radius = 36): PetView | null {
+    const zoom = this.map.getZoom();
+    if (zoom < 16.5) return null;
+    const mpp = metresPerPixel(this.map.getCenter().lat, zoom);
+    const folkScale = Math.min(3, Math.max(1.25, (20 * mpp) / 2));
+    const pitch = Math.sin((this.map.getPitch() * Math.PI) / 180);
+    let best: PetView | null = null;
+    let bd = radius;
+    for (const p of this.petViews) {
+      if (p.alpha < 0.4) continue;
+      const s = this.map.project([p.lng, p.lat]);
+      // Aim at the middle of the pet (and up on the windowsill).
+      const lift = ((p.y + 0.6 * folkScale) / mpp) * pitch;
+      const d = Math.hypot(s.x - x, s.y - lift - y);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
   /** Fireworks bursts since the last call (for their booms). */
   takeBangs(): { lng: number; lat: number; size: number }[] {
     const out = this.bangs;
@@ -567,7 +608,11 @@ export class World {
       }
     }
 
+    // Strays wander on real time (even in a time-lapse).
+    this.pets?.step(dt);
+    this.petViews = this.pets?.views() ?? [];
     this.layer.update({
+      pets: this.petViews.filter(seen),
       cars,
       scooters,
       parked: this.parked.filter(seen),

@@ -99,6 +99,27 @@ and then on Friday at 23:00: the zoo empties at closing time and the crowds move
 to the bars along the river. Or **Watch a day** in Shanghai's French
 Concession for the tai chi at dawn and dancing after dinner.
 
+## The journal: strays, your shelter, and more
+
+Everything here is optional (**Journal → Settings** switches any of it off,
+or all of it at once), and nothing nags: no streaks, countdowns or push
+notifications. Focus mode hides it all.
+
+- **Adopt a stray.** Now and then (rarely) a stray cat or dog wanders among
+  the townsfolk. Strays belong to places: a temple cat in Asakusa, a shop cat
+  in Chinatown, a beach dog at Bondi, a bodega cat in New York. Each has a
+  name, a colour pattern and a small trait. Tap one to adopt it (you can
+  rename it first). Missed one? It comes back another day.
+- **Your shelter** (**Journal → Shelter**) shows everyone you've adopted.
+  Your pets then turn up around the neighbourhoods, cats napping on
+  windowsills and dogs on doorsteps; switch any of them to "staying in".
+- **Cozy City Plus** (cosmetic only): a bigger shelter, collars, rarer
+  patterns among the strays, and shelter decorations. There are no payments
+  yet; a link with `?plus` switches the extras on in your browser to try them
+  (`?plus=0` off).
+- What you collect is kept in this browser only; syncing across devices
+  would need accounts.
+
 ## What's in the little world
 
 - **Townsfolk**: original characters (a chubby rounded body, a big round head

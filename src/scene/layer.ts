@@ -17,6 +17,8 @@ import { pointAt } from '../culture/landmarks.ts';
 import { bridgeTower, chain, landmarkGeometry } from './landmarks.ts';
 import { STRIPE } from '../culture/crossings.ts';
 import { Fireworks } from './fireworks.ts';
+import { PetRenderer } from './pets.ts';
+import type { PetView } from '../life/pets.ts';
 import { buildBuildings, nightUniforms, setLitShares, type BuildingSpec, type BuiltMeshes } from './buildings.ts';
 import {
   acUnit,
@@ -105,6 +107,8 @@ export interface Frame {
   /** Toy scales (multipliers on real size) for this zoom. */
   carScale: number;
   folkScale: number;
+  /** Strays and your pets. */
+  pets?: PetView[];
 }
 
 const MAX = { cars: 400, scooters: 150, parked: 600, folk: 1300, birds: 240, boats: 40, lamps: 1600, glows: 120, carriages: 80, dogs: 300, balloons: 250 };
@@ -142,6 +146,7 @@ export class SceneLayer implements CustomLayerInterface {
   private origin = new maplibregl.MercatorCoordinate(0.5, 0.5, 0);
   /** New Year's Eve fireworks and confetti. */
   readonly fireworks = new Fireworks();
+  private petRenderer: PetRenderer | null = null;
   private metre = 1;
   private base = new THREE.Matrix4();
   private hemi = new THREE.HemisphereLight('#ffffff', '#f2d9cc', 2.2);
@@ -198,6 +203,8 @@ export class SceneLayer implements CustomLayerInterface {
     this.sun.position.set(0.6, 1, 0.4);
     this.scene.add(this.hemi, this.sun);
     this.scene.add(this.fireworks.group);
+    this.petRenderer = new PetRenderer(this.glow);
+    this.scene.add(this.petRenderer.group);
 
     const paint = toon();
     const glass = toon(undefined, '#e9f4ff', false, true);
@@ -671,6 +678,7 @@ export class SceneLayer implements CustomLayerInterface {
       this.put(m.crowdGlows, i, { lng: g.lng, lat: g.lat, heading: 0, colour: g.colour }, g.radius);
     }
     this.finish(m.crowdGlows, glowN);
+    this.petRenderer?.update(f.pets ?? [], f.folkScale * 1.55, (lng, lat) => this.local(lng, lat));
   }
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {

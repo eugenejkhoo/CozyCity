@@ -11,6 +11,10 @@ import { caption } from './life/captions.ts';
 import type { Person } from './life/crowd.ts';
 import { Notes } from './notes.ts';
 import { newYearNotes, nextShow } from './culture/fireworks.ts';
+import { straysFor, type Stray } from './culture/strays.ts';
+import { dayKey, Journal, type Pet } from './journal.ts';
+import { hashOf } from './culture/strays.ts';
+import { adoptCard, journalView, settings as settingsView, shelter } from './ui/journal.ts';
 
 /** 'live' follows the real clock where you're looking; a number is a chosen local hour (0–24). */
 type TimeMode = 'live' | number;
@@ -341,7 +345,10 @@ function frame(now: number): void {
       precipitation === 'rain' ? `rgba(140, 150, 210, ${0.03 + w.intensity * 0.06})` : w.mood === 'fog' ? 'rgba(240,240,245,0.25)' : 'transparent';
     sound.setScene({ kind: precipitation, intensity: w.intensity }, Math.max(0, dark), world.view, world.accents);
     if (followed) renderFollow();
-    if (!loading) tellNotes(now, precipitation);
+    if (!loading) {
+      tellNotes(now, precipitation);
+      tickPets();
+    }
   }
 }
 requestAnimationFrame(frame);
@@ -509,6 +516,12 @@ function setFocus(on: boolean): void {
   pop.hidden = true;
   openPanel = null;
   unfocus.hidden = !on;
+  // Focus mode hides the whole interactive layer too.
+  if (on) {
+    closeJournal();
+    closeAdopt();
+  }
+  tickPets();
 }
 $('focus').addEventListener('click', () => setFocus(true));
 unfocus.addEventListener('click', () => setFocus(false));
@@ -522,7 +535,9 @@ addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).matches('input, textarea')) return;
   if (e.key === 'f' || e.key === 'F') setFocus(!document.body.classList.contains('focus'));
   if (e.key === 'Escape') {
-    if (followed) follow(null);
+    if (!journalBox.hidden) closeJournal();
+    else if (!adoptBox.hidden) closeAdopt();
+    else if (followed) follow(null);
     else if (!pop.hidden) {
       pop.hidden = true;
       openPanel = null;
@@ -589,6 +604,18 @@ function followCamera(dt: number, now: number): void {
 }
 
 map.on('click', (e) => {
+  // A pet first (they're small), then a person to follow.
+  const pet = interactive() ? world.pickPet(e.point.x, e.point.y) : null;
+  if (pet) {
+    if (pet.stray) {
+      const s = straysFor(city.theme, area.id).find((x) => x.id === pet.id);
+      if (s && !journal.has(s.id)) openAdopt(s);
+    } else {
+      const mine = journal.data.pets.find((x) => x.id === pet.id);
+      if (mine) showToast(`${mine.name} is having a nap${mine.kind === 'cat' ? ' on the windowsill' : ' on the doorstep'}.`);
+    }
+    return;
+  }
   const p = world.pickPerson(e.point.x, e.point.y);
   if (p) follow(p);
 });
@@ -600,7 +627,7 @@ map.on('mousemove', (e) => {
   const now = performance.now();
   if (now - hoverAt < 120) return;
   hoverAt = now;
-  $('map').classList.toggle('pickable', !!world.pickPerson(e.point.x, e.point.y));
+  $('map').classList.toggle('pickable', !!((interactive() && world.pickPet(e.point.x, e.point.y)) || world.pickPerson(e.point.x, e.point.y)));
 });
 
 /* ---------- notes ---------- */
@@ -645,6 +672,150 @@ function tellNotes(now: number, precipitation: 'none' | 'rain' | 'snow'): void {
     showToast('Tip: tap anyone to follow them around.');
   }
 }
+
+/* ---------- the journal: strays, your shelter, settings ---------- */
+
+const journal = new Journal();
+// Cozy City Plus (cosmetic extras) has no payments yet: a link with ?plus switches it on in this browser, ?plus=0 off.
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('plus')) {
+    journal.data.plus = q.get('plus') !== '0';
+    journal.save();
+  }
+}
+// For the automated checks (with ?debug): bring a stray now, and see the journal.
+if ('__cozy' in window)
+  Object.assign((window as unknown as { __cozy: object }).__cozy, {
+    journal,
+    bringStray: (i = 0) => {
+      const s = straysFor(city.theme, area.id).filter((x) => !journal.has(x.id))[i];
+      return s && world.pets?.bring(s) ? s.id : null;
+    },
+  });
+const adoptBox = $('adopt');
+const journalBox = $('journal');
+let adopting: Stray | null = null;
+let journalTab = 'shelter';
+
+/** The interactive layer is on (and not hidden by focus mode). */
+const interactive = () => journal.data.settings.interactive && !document.body.classList.contains('focus');
+const areaName = (id: string) => CITIES.flatMap((c) => c.areas).find((a) => a.id === id)?.name ?? id;
+
+/** Strays turn up now and then; your pets nap around town. */
+function tickPets(): void {
+  if (loading) return;
+  if (!interactive() || !journal.on('strays')) world.pets?.shoo();
+  else {
+    const today = dayKey();
+    const candidates = straysFor(city.theme, area.id).filter((s) => !journal.has(s.id) && journal.metOn(s.id) !== today && (!s.rare || journal.data.plus));
+    const s = world.strayTick(performance.now() / 1000, candidates);
+    if (s) journal.meet(s.id, today);
+  }
+  world.showPets(interactive() && journal.on('pets') ? petsAround() : []);
+}
+
+/** Up to three of your pets around this neighbourhood: ones from here first, a different few each day. */
+function petsAround(): Pet[] {
+  const day = dayKey();
+  return journal.data.pets
+    .filter((p) => p.around)
+    .map((p) => ({ p, score: (p.area === area.id ? 2 : 0) + (p.city === city.id ? 1 : 0) + hashOf(`${day}:${p.id}`) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map(({ p }) => ({ ...p, collar: journal.data.plus ? p.collar : undefined }));
+}
+
+function openAdopt(s: Stray): void {
+  adopting = s;
+  adoptBox.innerHTML = adoptCard(s, areaName(s.area), { full: journal.full, capacity: journal.capacity });
+  adoptBox.hidden = false;
+  (adoptBox.querySelector('[data-adopt="yes"]') as HTMLElement | null)?.focus();
+}
+function closeAdopt(): void {
+  adoptBox.hidden = true;
+  adopting = null;
+}
+adoptBox.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!t) return;
+  if (t.dataset.journal) {
+    closeAdopt();
+    openJournal(t.dataset.journal);
+  } else if (t.dataset.adopt === 'later') closeAdopt();
+  else if (t.dataset.adopt === 'yes' && adopting) {
+    const s = adopting;
+    const name = ($<HTMLInputElement>('adopt-name').value.trim() || s.name).slice(0, 24);
+    if (journal.adopt({ id: s.id, kind: s.kind, name, pattern: s.pattern, trait: s.trait, city: city.id, area: s.area, title: s.title }, dayKey())) {
+      world.pets?.adopted(s.id);
+      showToast(`${name} has a home now. Say hello in your shelter.`);
+    }
+    closeAdopt();
+  }
+});
+adoptBox.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.target as HTMLElement).id === 'adopt-name') (adoptBox.querySelector('[data-adopt="yes"]') as HTMLButtonElement | null)?.click();
+});
+
+const TABS: [string, string][] = [
+  ['shelter', 'Shelter'],
+  ['settings', 'Settings'],
+];
+function renderJournal(): void {
+  const body = journalTab === 'settings' ? settingsView(journal) : shelter(journal, (p) => areaName(p.area));
+  journalBox.querySelector('.sheet')!.innerHTML = journalView(journalTab, body, TABS);
+}
+function openJournal(tab = journalTab): void {
+  journalTab = tab;
+  pop.hidden = true;
+  openPanel = null;
+  renderJournal();
+  journalBox.hidden = false;
+  (journalBox.querySelector('[aria-selected="true"]') as HTMLElement | null)?.focus();
+}
+function closeJournal(): void {
+  journalBox.hidden = true;
+}
+$('journal-open').addEventListener('click', () => (journalBox.hidden ? openJournal() : closeJournal()));
+journalBox.addEventListener('click', (e) => {
+  if (e.target === journalBox) return closeJournal();
+  const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.journalClose !== undefined) return closeJournal();
+  if (d.tab) journalTab = d.tab;
+  else if (d.around) journal.update(d.around, { around: !journal.data.pets.find((p) => p.id === d.around)?.around });
+  else if (d.collar && d.pet) journal.update(d.pet, { collar: d.collar });
+  else if (d.rename) {
+    const pet = journal.data.pets.find((p) => p.id === d.rename);
+    const h3 = t.closest('.pet')?.querySelector('h3');
+    if (pet && h3) {
+      h3.innerHTML = `<input class="rename" maxlength="24" aria-label="New name">`;
+      const input = h3.querySelector('input')!;
+      input.value = pet.name;
+      input.focus();
+      input.select();
+      const done = () => {
+        journal.update(pet.id, { name: input.value.trim().slice(0, 24) || pet.name });
+        renderJournal();
+      };
+      input.addEventListener('blur', done, { once: true });
+      input.addEventListener('keydown', (k) => k.key === 'Enter' && input.blur());
+      return;
+    }
+  } else if (d.decor) {
+    const set = new Set(journal.data.decor);
+    if (set.has(d.decor)) set.delete(d.decor);
+    else set.add(d.decor);
+    journal.data.decor = [...set];
+    journal.save();
+  } else if (d.setting) {
+    const k = d.setting as keyof typeof journal.data.settings;
+    journal.set(k, !journal.data.settings[k]);
+    tickPets();
+  }
+  renderJournal();
+});
 
 /* ---------- an app you can install, that opens instantly and works offline ---------- */
 

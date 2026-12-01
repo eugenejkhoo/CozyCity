@@ -61,6 +61,8 @@ export interface Person {
   /** The person this one is with (they walk side by side and chat). */
   leader: Person | null;
   friend: Person | null;
+  /** The resident you adopted: their routine moves them, not the crowd. */
+  resident?: boolean;
 }
 
 /** Where to draw a person this frame. */
@@ -373,6 +375,52 @@ export class Crowd {
     return this.outdoors(spot.lng, spot.lat) ? spot : { lng: centre.lng, lat: centre.lat };
   }
 
+  /* ---------- your resident ---------- */
+
+  /** Make someone already here your resident: no longer counted at places, never sent home by the crowd. */
+  makeResident(p: Person): void {
+    if (p.leader) {
+      // A companion steps out on their own, from where their friend is.
+      const lead = p.leader;
+      lead.friend = null;
+      p.leader = null;
+      Object.assign(p, { route: [...lead.route], leg: lead.leg, pos: lead.pos, goal: lead.goal, straight: null, spot: lead.spot ? { ...lead.spot } : null, stay: 30 });
+    }
+    this.release(p);
+    p.resident = true;
+    p.leaving = false;
+    p.alpha = Math.max(p.alpha, 0.01);
+  }
+
+  /** Your resident steps out (from home, or from where they were) and heads to a place. */
+  addResident(opts: { colour: string; kid: boolean; from: { lng: number; lat: number }; goal: number }): Person | null {
+    const start = this.index.nearest(opts.from.lng, opts.from.lat);
+    const door = this.placeNode[opts.goal];
+    if (start === null || door === null || door === undefined) return null;
+    const path = route(this.g, start, door, undefined, this.indoorEdges);
+    if (!path) return null;
+    const p = this.newPerson();
+    Object.assign(p, { colour: opts.colour, kid: opts.kid, route: path, goal: opts.goal, resident: true, released: true, dog: null, balloon: null, alpha: 0 });
+    this.people.push(p);
+    if (path.length === 1) this.arrive(p);
+    return p;
+  }
+
+  /** Send your resident on to another place, or home (goal -1, to `home`). */
+  moveResident(p: Person, goal: number, home: { lng: number; lat: number }): void {
+    if (goal >= 0) {
+      const door = this.placeNode[goal];
+      if (door !== null && door !== undefined) this.sendTo(p, door, goal);
+      return;
+    }
+    const to = this.index.nearest(home.lng, home.lat);
+    const from = p.route[p.route.length - 1];
+    const path = to === null ? null : route(this.g, from, to, undefined, this.indoorEdges);
+    this.leaveSpot(p, path && path.length > 1 ? path : [from]);
+    p.goal = -1;
+    if (!path || path.length <= 1) p.leaving = true;
+  }
+
   /** At their destination (or the end of their route). */
   arrived(p: Person): boolean {
     return p.leg >= p.route.length - 1;
@@ -405,6 +453,10 @@ export class Crowd {
     p.pos = 0;
     if (p.leaving) return; // fades out in step()
     const place = p.goal >= 0 ? this.places[p.goal] : null;
+    if (!place && p.resident) {
+      p.leaving = true; // home: they go inside
+      return;
+    }
     if (place && ENTER.has(place.category)) {
       p.leaving = true; // went inside
       return;
@@ -435,6 +487,12 @@ export class Crowd {
     p.stay -= dt * this.pace;
     if (p.stay > 0) return;
     const place = p.goal >= 0 ? this.places[p.goal] : null;
+    // Your resident stays put (strolling about in parks) until their routine moves them on.
+    if (p.resident) {
+      if (place && WANDER.has(place.category) && this.rand() < 0.6) this.sendTo(p, this.nearbyNode(this.placeNode[p.goal]!, 80), p.goal);
+      else p.stay = 20 + this.rand() * 40;
+      return;
+    }
     // Wanderers drift to another spot nearby; others move on to the next stop or head home.
     if (place && WANDER.has(place.category) && this.desired[p.goal] >= this.assigned[p.goal] && this.rand() < 0.75) {
       this.sendTo(p, this.nearbyNode(this.placeNode[p.goal]!, 120), p.goal);
@@ -474,11 +532,11 @@ export class Crowd {
     if (this.strollers < this.desiredStrollers && budget > 0) this.spawnStroller();
     // Too many: the longest-staying at that place leave first.
     for (const p of this.people) {
-      if (p.leaving || p.goal < 0 || p.leader) continue;
+      if (p.leaving || p.goal < 0 || p.leader || p.resident) continue;
       if (this.assigned[p.goal] > this.desired[p.goal] && this.arrived(p) && !p.straight && p.stay < 5 * this.pace) this.goHome(p);
     }
     if (this.strollers > this.desiredStrollers) {
-      const s = this.people.find((p) => p.goal < 0 && !p.leaving && !p.leader);
+      const s = this.people.find((p) => p.goal < 0 && !p.leaving && !p.leader && !p.resident);
       if (s) this.goHome(s);
     }
   }

@@ -371,3 +371,9 @@ export function kite(): THREE.BufferGeometry {
   const tail = [0, 1, 2].map((i) => paint(at(new THREE.SphereGeometry(0.08, 5, 4).scale(1, 0.6, 1.6), 0, -1.2 - i * 0.4, (i % 2 ? 1 : -1) * 0.08), '#ffffff'));
   return merge([paint(shape, '#ffffff'), paint(back, '#ffffff'), ...tail]);
 }
+
+/** A little floating heart (above your resident). */
+export function heart(): THREE.BufferGeometry {
+  const lobe = (z: number) => paint(at(new THREE.SphereGeometry(0.16, 10, 8), 0, 0.06, z), '#ff6f91');
+  return merge([lobe(-0.11), lobe(0.11), paint(at(new THREE.ConeGeometry(0.26, 0.32, 4).rotateX(Math.PI).rotateY(Math.PI / 4).scale(0.6, 1, 1), 0, -0.14, 0), '#ff6f91')]);
+}

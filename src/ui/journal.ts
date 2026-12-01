@@ -5,7 +5,8 @@
  */
 import { patternOf, type Stray } from '../culture/strays.ts';
 import type { Journal, Pet } from '../journal.ts';
-import { portrait } from './portrait.ts';
+import type { DiaryEntry, ResidentSpec, Stop } from '../life/resident.ts';
+import { personPortrait, portrait } from './portrait.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -123,4 +124,91 @@ export function journalView(tab: string, body: string, tabs: [string, string][])
     <div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" class="tab" aria-selected="${id === tab}" data-tab="${id}">${label}</button>`).join('')}
       <button class="close" data-journal-close aria-label="Close">×</button></div>
     <div class="tab-body">${body}</div>`;
+}
+
+/* ---------- your resident ---------- */
+
+export function residentCard(name: string, colour: string, kid: boolean, where: string, replacing?: string): string {
+  return `
+    <div class="adopt-art">${personPortrait(colour, kid, 84)}</div>
+    <div class="adopt-body">
+      <p class="eyebrow">Adopt a resident of ${esc(where)}</p>
+      <label class="name-field"><span class="sr">Name</span><input id="adopt-name" value="${esc(name)}" maxlength="24" aria-label="Name"></label>
+      <p class="meta">You'll find them out and about on their daily routine whenever you visit, and their diary keeps note of their days while you're away.${replacing ? ` (${esc(replacing)} carries on happily without you.)` : ''}</p>
+      <div class="row"><button class="chip primary" data-resident="yes">${replacing ? 'Adopt instead' : 'Adopt'}</button><button class="chip" data-adopt="later">Not now</button></div>
+    </div>`;
+}
+
+export interface ResidentViewModel {
+  spec: ResidentSpec;
+  where: string;
+  status: string;
+  here: boolean;
+  out: boolean;
+  pets: Pet[];
+  away: DiaryEntry[];
+  today: DiaryEntry[];
+}
+
+const STOP_LABEL = (s: Stop) => {
+  const at = s.place?.name ? ` at ${s.place.name}` : '';
+  switch (s.kind) {
+    case 'breakfast':
+      return `Breakfast${at}`;
+    case 'work':
+      return `Work${at}`;
+    case 'school':
+      return 'School';
+    case 'lunch':
+      return `Lunch${at}`;
+    case 'walk':
+      return `A walk${s.place?.name ? ` in ${s.place.name}` : ''}`;
+    case 'outing':
+      return `Out and about${at}`;
+    case 'dinner':
+      return `Dinner${at}`;
+    case 'night':
+      return `An evening out${at}`;
+    case 'home':
+      return 'Home';
+  }
+};
+
+const hour = (h: number) => `${((Math.floor(h) + 11) % 12) + 1}:${String(Math.round((h % 1) * 60)).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+
+function diaryList(entries: DiaryEntry[], todayKey: string): string {
+  let last = '';
+  return entries
+    .map((e) => {
+      const head = e.day !== last ? `<h4>${e.day === todayKey ? 'Today' : shortDate(e.day)}</h4>` : '';
+      last = e.day;
+      return `${head}<p class="entry"><span>${e.time}</span>${esc(e.text)}</p>`;
+    })
+    .join('');
+}
+
+export function residentView(m: ResidentViewModel | null, todayKey: string): string {
+  if (!m)
+    return `<h2>Your resident</h2><p class="empty">No resident yet. Tap any townsperson to follow them, then choose <b>Adopt</b> to follow their days: a home, a daily routine you can drop in on, and a diary of what they got up to while you were away.</p>`;
+  const r = m.spec;
+  const petChips = m.pets.length
+    ? `<h3 class="sub">Walks with</h3><div class="chips">${[`<button class="chip small" aria-pressed="${!r.pet}" data-walks="">No one</button>`, ...m.pets.map((p) => `<button class="chip small" aria-pressed="${r.pet === p.id}" data-walks="${p.id}">${esc(p.name)}</button>`)].join('')}</div>`
+    : '';
+  return `
+    <div class="resident-head">
+      ${personPortrait(r.colour, r.kid, 84)}
+      <div>
+        <h2>${esc(r.name)}</h2>
+        <p class="meta">Lives in ${esc(m.where)} · your resident since ${shortDate(r.adopted)}</p>
+        <p class="status">${esc(m.status)}</p>
+        <div class="row">${m.here ? (m.out ? '<button class="chip small primary" data-find>Find them</button>' : '') : `<button class="chip small primary" data-visit>Visit ${esc(m.where)}</button>`}<button class="chip small" data-rename-resident>Rename</button></div>
+      </div>
+    </div>
+    ${petChips}
+    ${m.away.length ? `<h3 class="sub">While you were away</h3><div class="diary">${diaryList(m.away, todayKey)}</div>` : ''}
+    ${m.away.length ? '' : `<h3 class="sub">Today so far</h3><div class="diary">${m.today.length ? diaryList(m.today, todayKey) : '<p class="note">Still asleep. Their day starts soon.</p>'}</div>`}
+    <h3 class="sub">Their week</h3>
+    <div class="routine"><div><h4>Weekdays</h4>${r.weekday.map((s) => `<p><span>${hour(s.at)}</span>${esc(STOP_LABEL(s))}</p>`).join('')}</div>
+      <div><h4>Weekends</h4>${r.weekend.map((s) => `<p><span>${hour(s.at)}</span>${esc(STOP_LABEL(s))}</p>`).join('')}</div></div>
+    <p class="note"><button class="link" data-let-go>Let ${esc(r.name)} go</button> (they'll carry on happily on their own).</p>`;
 }

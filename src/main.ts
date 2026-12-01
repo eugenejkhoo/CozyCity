@@ -16,6 +16,8 @@ import { dayKey, Journal, type Pet } from './journal.ts';
 import { hashOf } from './culture/strays.ts';
 import { adoptCard, journalView, settings as settingsView, shelter } from './ui/journal.ts';
 import { stampBook } from './ui/stamps.ts';
+import { diary, makeRoutine, residentName, stopAt, type ResidentSpec } from './life/resident.ts';
+import { residentCard, residentView } from './ui/journal.ts';
 import { catalogue, landmarkStamp, momentStamp, placeStamp, seasonalStamps } from './culture/stamps.ts';
 import { showAt } from './culture/fireworks.ts';
 import type { MomentKind } from './life/moments.ts';
@@ -352,6 +354,7 @@ function frame(now: number): void {
     if (!loading) {
       tellNotes(now, precipitation);
       tickPets();
+      tickResident();
       tickMoments(now);
       tickStamps((now - lastStampTick) / 1000);
       lastStampTick = now;
@@ -577,7 +580,11 @@ function renderFollow(prefix = ''): void {
   if (!followed) return;
   $('follow-dot').style.background = followed.colour;
   const text = caption(world.doing(followed), world.placeList, shownHour());
-  $('follow-text').textContent = prefix ? `${prefix} ${text[0].toLowerCase()}${text.slice(1)}` : text;
+  const mine = followed === world.residentPerson && journal.data.resident;
+  const who = mine ? `${journal.data.resident!.name}: ` : '';
+  $('follow-text').textContent = prefix ? `${prefix} ${text[0].toLowerCase()}${text.slice(1)}` : `${who}${mine ? text[0].toLowerCase() + text.slice(1) : text}`;
+  // Adopt them (part of the interactive layer), unless they're already yours.
+  $('follow-adopt').hidden = !interactive() || !!mine;
 }
 
 /** Keep them in view: glide after them, turning to look where they're going. */
@@ -585,6 +592,13 @@ function followCamera(dt: number, now: number): void {
   const p = followed!;
   const at = world.whereIs(p);
   const doing = world.doing(p);
+  if ((!at || (doing.leaving && p.alpha < 0.7)) && p === world.residentPerson && journal.data.resident) {
+    // Your resident went inside (home, or work): let them be.
+    const r = journal.data.resident;
+    follow(null);
+    showToast(`${r.name} has gone inside. ${statusOf(r)}`);
+    return;
+  }
   if (!at || (doing.leaving && p.alpha < 0.7)) {
     // Home: on to someone nearby.
     const c = map.getCenter();
@@ -785,11 +799,19 @@ adoptBox.addEventListener('keydown', (e) => {
 
 const TABS: [string, string][] = [
   ['shelter', 'Shelter'],
+  ['resident', 'Resident'],
   ['stamps', 'Stamps'],
   ['settings', 'Settings'],
 ];
 function renderJournal(): void {
-  const body = journalTab === 'settings' ? settingsView(journal) : journalTab === 'stamps' ? stampBook(journal.data.stamps) : shelter(journal, (p) => areaName(p.area));
+  const body =
+    journalTab === 'settings'
+      ? settingsView(journal)
+      : journalTab === 'stamps'
+        ? stampBook(journal.data.stamps)
+        : journalTab === 'resident'
+          ? residentView(residentModel(), residentLocal(journal.data.resident).toISOString().slice(0, 10))
+          : shelter(journal, (p) => areaName(p.area));
   journalBox.querySelector('.sheet')!.innerHTML = journalView(journalTab, body, TABS);
 }
 function openJournal(tab = journalTab): void {
@@ -836,12 +858,173 @@ journalBox.addEventListener('click', (e) => {
     else set.add(d.decor);
     journal.data.decor = [...set];
     journal.save();
+  } else if (d.walks !== undefined && journal.data.resident) {
+    journal.data.resident.pet = d.walks || undefined;
+    journal.save();
+    tickPets();
+  } else if (d.visit !== undefined && journal.data.resident) {
+    const r = journal.data.resident;
+    closeJournal();
+    findResident = true;
+    const next = findArea(CITIES.find((c) => c.areas.some((a) => a.id === r.area))?.id, r.area);
+    void enterArea(next.city, next.area);
+    return;
+  } else if (d.find !== undefined) {
+    closeJournal();
+    if (world.residentPerson) follow(world.residentPerson);
+    return;
+  } else if (d.letGo !== undefined) {
+    const name = journal.data.resident?.name;
+    journal.data.resident = null;
+    journal.save();
+    world.setResident(null, null);
+    if (followed) renderFollow();
+    showToast(`${name} carries on happily on their own.`);
+  } else if (d.renameResident !== undefined && journal.data.resident) {
+    const h2 = t.closest('.resident-head')?.querySelector('h2');
+    const r = journal.data.resident;
+    if (h2) {
+      h2.innerHTML = '<input class="rename" maxlength="24" aria-label="New name">';
+      const input = h2.querySelector('input')!;
+      input.value = r.name;
+      input.focus();
+      input.select();
+      input.addEventListener('blur', () => {
+        r.name = input.value.trim().slice(0, 24) || r.name;
+        journal.save();
+        renderJournal();
+      }, { once: true });
+      input.addEventListener('keydown', (k) => k.key === 'Enter' && input.blur());
+      return;
+    }
   } else if (d.setting) {
     const k = d.setting as keyof typeof journal.data.settings;
     journal.set(k, !journal.data.settings[k]);
     tickPets();
   }
   renderJournal();
+});
+
+/* ---------- your resident ---------- */
+
+/** When you were last here (before this visit), for "while you were away". */
+const lastVisit = journal.data.lastSeen ?? null;
+let findResident = false;
+let toldAway = false;
+const keepSeen = () => {
+  journal.data.lastSeen = Date.now();
+  journal.save();
+};
+addEventListener('pagehide', keepSeen);
+document.addEventListener('visibilitychange', () => document.hidden && keepSeen());
+setInterval(keepSeen, 5 * 60_000);
+
+/** The resident's own local time (solar time from longitude when they live elsewhere). */
+function residentOffset(r: ResidentSpec): number {
+  const a = CITIES.flatMap((c) => c.areas).find((x) => x.id === r.area);
+  return r.area === area.id ? currentWeather().utcOffset : solarOffset(a?.lng ?? 0);
+}
+function residentLocal(r: ResidentSpec | null | undefined): Date {
+  return new Date(Date.now() + (r ? residentOffset(r) : 0) * 1000);
+}
+
+/** What they're up to by their routine right now (in words). */
+function statusOf(r: ResidentSpec): string {
+  const local = residentLocal(r);
+  const h = local.getUTCHours() + local.getUTCMinutes() / 60;
+  const s = stopAt(r, h, local.getUTCDay());
+  const at = s.place?.name ? ` at ${s.place.name}` : '';
+  const pick = {
+    breakfast: `Having breakfast${at}.`,
+    work: `At work${at}.`,
+    school: 'At school.',
+    lunch: `Having lunch${at}.`,
+    walk: `Out for a walk${s.place?.name ? ` in ${s.place.name}` : ''}.`,
+    outing: `Out and about${at}.`,
+    dinner: `Having dinner${at}.`,
+    night: `Out for the evening${at}.`,
+    home: h >= 22 || h < 7 ? 'Asleep at home.' : 'At home.',
+  };
+  return pick[s.kind];
+}
+
+function residentModel() {
+  const r = journal.data.resident;
+  if (!r) return null;
+  const here = r.area === area.id;
+  const p = here ? world.residentPerson : null;
+  const offset = residentOffset(r);
+  const petName = journal.data.pets.find((x) => x.id === r.pet)?.name;
+  const now = Date.now();
+  const local = new Date(now + offset * 1000);
+  const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - offset * 1000;
+  const since = Math.max(lastVisit ?? now, Date.parse(r.adopted));
+  return {
+    spec: r,
+    where: areaName(r.area),
+    status: p ? caption(world.doing(p), world.placeList, shownHour()) : statusOf(r),
+    here,
+    out: !!p,
+    pets: journal.data.pets,
+    ...(() => {
+      // Back after a while: everything since you were last here. Otherwise: today so far.
+      const away = lastVisit && now - lastVisit > 2 * 3_600_000 ? diary(r, since, now, offset, petName) : [];
+      return { away, today: away.length ? [] : diary(r, Math.max(midnight, Date.parse(r.adopted) - 86_400_000), now, offset, petName) };
+    })(),
+  };
+}
+
+/** Each second: keep the world's resident in step, and (once) say what they did while you were away. */
+function tickResident(): void {
+  const r = interactive() ? journal.data.resident ?? null : null;
+  const pet = r?.pet ? journal.data.pets.find((p) => p.id === r.pet) : undefined;
+  world.setResident(r, pet ? { id: pet.id, kind: pet.kind, pattern: pet.pattern, collar: journal.data.plus ? pet.collar : undefined } : null);
+  if (r && findResident && r.area === area.id) {
+    findResident = false;
+    if (world.residentPerson) follow(world.residentPerson);
+    else showToast(`${r.name}: ${statusOf(r)}`);
+  }
+  if (r && !toldAway && lastVisit && Date.now() - lastVisit > 2 * 3_600_000) {
+    toldAway = true;
+    const n = residentModel()?.away.length ?? 0;
+    if (n) showToast(`While you were away, ${r.name} had a full day. Their diary is in your Journal.`);
+  }
+}
+
+$('follow-adopt').addEventListener('click', () => {
+  if (!followed) return;
+  const seed = `${area.id}:${Date.now()}`;
+  const old = journal.data.resident;
+  adoptingPerson = { person: followed, seed };
+  adopting = null;
+  adoptBox.innerHTML = residentCard(residentName(city.theme, seed), followed.colour, followed.kid, area.name, old?.name);
+  adoptBox.hidden = false;
+  (adoptBox.querySelector('[data-resident]') as HTMLElement | null)?.focus();
+});
+let adoptingPerson: { person: Person; seed: string } | null = null;
+adoptBox.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!t?.dataset.resident || !adoptingPerson) return;
+  const { person, seed } = adoptingPerson;
+  adoptingPerson = null;
+  const at = world.whereIs(person) ?? { lng: area.lng, lat: area.lat };
+  const name = ($<HTMLInputElement>('adopt-name').value.trim() || residentName(city.theme, seed)).slice(0, 24);
+  const spec: ResidentSpec = {
+    name,
+    colour: person.colour,
+    kid: person.kid,
+    city: city.theme,
+    area: area.id,
+    home: { lng: at.lng, lat: at.lat },
+    ...makeRoutine(world.placeList, at, person.kid, seed),
+    adopted: dayKey(),
+  };
+  journal.data.resident = spec;
+  keepSeen();
+  world.adoptResident(person, spec);
+  closeAdopt();
+  renderFollow();
+  showToast(`${name} is your resident now. Their day is in your Journal.`);
 });
 
 /* ---------- stamps and rare moments ---------- */

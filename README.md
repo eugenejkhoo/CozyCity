@@ -113,6 +113,14 @@ notifications. Focus mode hides it all.
 - **Your shelter** (**Journal → Shelter**) shows everyone you've adopted.
   Your pets then turn up around the neighbourhoods, cats napping on
   windowsills and dogs on doorsteps; switch any of them to "staying in".
+- **Adopt a resident.** While following someone, choose **Adopt**: they
+  get a name, a home and a daily routine made from real places nearby
+  (breakfast, work or school, lunch, a walk, dinner, home; a different day at
+  the weekend). Whenever you visit their neighbourhood they're out on their
+  routine, with a little heart above them, going inside at work and home at
+  night; one of your pets can walk with them. **Journal → Resident** shows
+  where they are now, their week, and a diary of what they got up to while you
+  were away.
 - **Rare little moments.** Keep a neighbourhood open and now and then
   something happens: a busker draws a crowd on a square (with a quiet guitar
   when they're on screen), a couple has wedding photos outside a temple,

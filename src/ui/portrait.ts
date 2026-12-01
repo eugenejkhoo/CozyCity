@@ -46,3 +46,19 @@ export function portrait(kind: PetKind, pattern: Pattern, opts: { collar?: strin
     <ellipse cx="50" cy="76" rx="3.5" ry="4" fill="#ff8fa3"/>`;
   return `<svg class="portrait" viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">${art}${collar}</svg>`;
 }
+
+/** A townsperson: a round head and chubby body in their colour, dot eyes, rosy cheeks and a tiny sprout. */
+export function personPortrait(colour: string, kid: boolean, size = 88): string {
+  const s = kid ? 0.82 : 1;
+  return `<svg class="portrait" viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">
+    <g transform="translate(50 ${kid ? 58 : 54}) scale(${s}) translate(-50 -54)">
+      <ellipse cx="50" cy="86" rx="22" ry="18" fill="${colour}"/>
+      <ellipse cx="50" cy="86" rx="22" ry="18" fill="#000" opacity="0.06"/>
+      <circle cx="50" cy="48" r="28" fill="${colour}"/>
+      <ellipse cx="53" cy="17" rx="4" ry="7" fill="#bde8b8"/>
+      <circle cx="40" cy="50" r="3.6" fill="#2a2238"/><circle cx="60" cy="50" r="3.6" fill="#2a2238"/>
+      <circle cx="41.2" cy="48.8" r="1.1" fill="#fff"/><circle cx="61.2" cy="48.8" r="1.1" fill="#fff"/>
+      <ellipse cx="32" cy="59" rx="5" ry="3" fill="#ff9fb2" opacity="0.7"/><ellipse cx="68" cy="59" rx="5" ry="3" fill="#ff9fb2" opacity="0.7"/>
+      <path d="M46 60 Q50 63 54 60" stroke="#2a2238" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+    </g></svg>`;
+}

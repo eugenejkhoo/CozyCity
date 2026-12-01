@@ -307,6 +307,17 @@ body.night .pet { background: rgba(255, 255, 255, 0.06); }
 .stamp figcaption { font-size: 12px; font-weight: 700; line-height: 1.25; margin-top: 2px; }
 .stamp figcaption small { display: block; font-weight: 500; color: var(--mute); }
 
+.resident-head { display: flex; gap: 14px; align-items: flex-start; }
+.resident-head h2 { margin: 2px 0 2px; }
+.status { font-weight: 800; margin: 6px 0 8px; }
+.tab-body h3.sub { margin: 18px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mute); }
+.diary h4, .routine h4 { margin: 10px 0 4px; font-size: 13px; color: var(--mute); }
+.entry, .routine p { margin: 3px 0; font-size: 14px; display: flex; gap: 10px; }
+.entry span, .routine span { flex: none; width: 66px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.routine { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 20px; }
+.link { border: none; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+#follow-adopt { min-height: 34px; padding: 6px 12px; flex: none; }
+
 @media (max-width: 640px) {
   #dock { left: 16px; right: 16px; justify-content: space-between; }
   #dock button { min-width: 0; flex: 1; font-size: 11px; }

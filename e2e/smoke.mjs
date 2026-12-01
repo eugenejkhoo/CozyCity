@@ -55,9 +55,21 @@ const CASES = [
       if (!r.following) fails.push('clicking a person did not follow them');
       if (!r.caption) fails.push('no caption while following');
       if (r.zoom < 18.8) fails.push(`follow camera did not move in (zoom ${r.zoom.toFixed(2)})`);
+      // Adopt them as your resident: they get a name, a routine and a diary.
+      await page.click('#follow-adopt');
+      await page.click('[data-resident="yes"]');
+      await page.waitForTimeout(1500);
+      const res = await page.evaluate(() => ({ name: window.__cozy.journal.data.resident?.name, stops: window.__cozy.journal.data.resident?.weekday.length ?? 0, here: !!window.__cozy.world.residentPerson }));
+      if (!res.name || res.stops < 3) fails.push('adopting a resident did not give them a routine');
+      if (!res.here) fails.push('the resident is not out and about');
       await page.keyboard.press('Escape');
       if (!(await page.evaluate(() => document.getElementById('follow').hidden))) fails.push('Esc did not stop following');
-      return { caption: r.caption, fails };
+      await page.click('#journal-open');
+      await page.click('[data-tab="resident"]');
+      const diaryShown = await page.evaluate(() => document.querySelectorAll('#journal .routine p').length);
+      if (diaryShown < 6) fails.push('the Resident tab does not show their week');
+      await page.click('[data-journal-close]');
+      return { caption: r.caption, resident: res.name, fails };
     },
   },
   // A stray turns up in Asakusa: tap it, adopt it, and it's in the shelter.

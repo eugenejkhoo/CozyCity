@@ -5,6 +5,7 @@
  * need accounts; for now it's local, and it never leaves the browser.
  */
 import type { PetKind } from './culture/strays.ts';
+import type { ResidentSpec } from './life/resident.ts';
 
 export interface Pet {
   /** The stray's id (one of each). */
@@ -46,6 +47,9 @@ export interface JournalData {
   plus: boolean;
   /** Shelter decorations chosen (supporter extra). */
   decor: string[];
+  /** The townsperson you adopted, and when you last looked in (ms since epoch), for their diary. */
+  resident?: ResidentSpec | null;
+  lastSeen?: number;
 }
 
 export const FREE_SHELTER = 12;

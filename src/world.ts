@@ -27,6 +27,8 @@ import { PetLife, type PetView, type ShownPet } from './life/pets.ts';
 import type { Stray } from './culture/strays.ts';
 import { Moments, type MomentKind } from './life/moments.ts';
 import { SIGHTS } from './culture/stamps.ts';
+import { matchPlace, stopAt, type ResidentSpec } from './life/resident.ts';
+import { patternOf } from './culture/strays.ts';
 import { nightUniforms } from './scene/buildings.ts';
 import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
@@ -153,6 +155,14 @@ export class World {
   sights: { name: string; lng: number; lat: number }[] = [];
   /** The trees' look this visit (for season stamps). */
   trees = 'green';
+  /** Your adopted resident (when they live here and are out and about), and their pet. */
+  residentPerson: Person | null = null;
+  private residentSpec: ResidentSpec | null = null;
+  private residentPet: ShownPet | null = null;
+  private residentKey = '';
+  private residentInside = '';
+  private residentLast: { lng: number; lat: number } | null = null;
+  private lastMoment: Moment | null = null;
   private petViews: PetView[] = [];
   /** Last counts, for the sound. */
   view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
@@ -447,6 +457,70 @@ export class World {
     return this.pets?.maybeVisit(now, candidates) ?? null;
   }
 
+  /* ---------- your resident ---------- */
+
+  /** Who your resident is (and the pet who walks with them); null for none. */
+  setResident(spec: ResidentSpec | null, pet: ShownPet | null): void {
+    const changed = JSON.stringify(spec) !== JSON.stringify(this.residentSpec);
+    this.residentSpec = spec;
+    this.residentPet = pet;
+    if (changed) {
+      if (this.residentPerson && this.crowd?.people.includes(this.residentPerson) && !spec) this.residentPerson.resident = false;
+      if (!spec || spec.area !== this.area?.id) this.residentPerson = null;
+      this.residentInside = '';
+      if (this.lastMoment) this.syncResident(this.lastMoment);
+    }
+  }
+
+  /** Make this townsperson your resident (they carry on with what they're doing, then follow their routine). */
+  adoptResident(p: Person, spec: ResidentSpec): void {
+    if (!this.crowd || !this.lastMoment) return;
+    if (this.residentPerson && this.residentPerson !== p) this.residentPerson.resident = false;
+    this.crowd.makeResident(p);
+    this.residentPerson = p;
+    this.residentSpec = spec;
+    const s = stopAt(spec, this.lastMoment.hour, this.lastMoment.weekday);
+    this.residentKey = `${s.kind}:${s.at}`;
+  }
+
+  /** Keep them to their routine: out to the next place, home in the evening, inside at work. */
+  private syncResident(m: Moment): void {
+    const spec = this.residentSpec;
+    if (!spec || !this.crowd || spec.area !== this.area?.id) return;
+    const stop = stopAt(spec, m.hour, m.weekday);
+    const key = `${stop.kind}:${stop.at}`;
+    const here = this.residentPerson && this.crowd.people.includes(this.residentPerson) ? this.residentPerson : null;
+    if (!here && this.residentPerson) {
+      // They went inside (home, or work): they come out again for the next stop.
+      this.residentInside = this.residentKey;
+      this.residentPerson = null;
+    }
+    const goal = matchPlace(this.places, stop);
+    if (!here) {
+      if (goal < 0 || this.residentInside === key) return;
+      this.residentPerson = this.crowd.addResident({ colour: spec.colour, kid: spec.kid, from: this.residentLast ?? spec.home, goal });
+      this.residentKey = key;
+      return;
+    }
+    if (this.residentKey !== key) {
+      this.residentKey = key;
+      this.crowd.moveResident(here, goal, spec.home);
+    }
+  }
+
+  /** Your resident's pet, trotting along behind them (or sitting at their feet). */
+  private residentPetView(folkScale: number): PetView[] {
+    const p = this.residentPerson;
+    const pet = this.residentPet;
+    if (!p || !pet || !this.crowd || p.alpha <= 0.05) return [];
+    const v = this.crowd.view(p);
+    const walking = v.pose === 'walk';
+    const back = walking ? 1.5 * folkScale : 0;
+    const side = (walking ? 0.6 : 1.1) * folkScale + (v.lateral ?? 0);
+    const at = offset(v.lng, v.lat, -Math.cos(v.heading) * back - Math.sin(v.heading) * side, -Math.sin(v.heading) * back + Math.cos(v.heading) * side);
+    return [{ id: pet.id, kind: pet.kind, pattern: patternOf(pet.pattern), ...at, heading: v.heading, pose: walking ? 'walk' : 'sit', y: 0, alpha: p.alpha, phase: v.phase, stray: false, collar: pet.collar ?? null }];
+  }
+
   /** Maybe begin a rare moment (returns its kind if one began). */
   momentTick(now: number, ctx: { hour: number; weekday: number; wet: number; allowed: boolean }): MomentKind | null {
     return this.moments?.maybeStart(now, ctx) ?? null;
@@ -524,6 +598,8 @@ export class World {
       this.sinceRetarget = 0;
       this.lastMomentKey = key;
       this.retarget(m, env.dark, env.date);
+      this.lastMoment = m;
+      this.syncResident(m);
       if (this.fresh) {
         // Arriving: places are already busy, and traffic is already on the roads.
         this.fresh = false;
@@ -600,10 +676,11 @@ export class World {
     const folk = [];
     for (const p of this.crowd.people) {
       const v = this.crowd.view(p);
+      if (p === this.residentPerson) this.residentLast = { lng: v.lng, lat: v.lat };
       if (!seen(v)) continue;
       const place = p.goal >= 0 ? this.places[p.goal] : null;
       // Beachgoers sit on towels and hawker diners on stools: no bench needed.
-      folk.push({ ...v, bench: !(place && (place.category === 'beach' || place.category === 'foodcourt' || place.category === 'cafe')) });
+      folk.push({ ...v, bench: !(place && (place.category === 'beach' || place.category === 'foodcourt' || place.category === 'cafe')), mark: p === this.residentPerson });
     }
     const birds = (this.birds?.birds ?? [])
       .filter(seen)
@@ -627,7 +704,7 @@ export class World {
     // Strays and moments run on real time (even in a time-lapse).
     this.pets?.step(dt);
     this.moments?.step(dt);
-    this.petViews = [...(this.pets?.views() ?? []), ...(this.moments?.pets() ?? [])];
+    this.petViews = [...(this.pets?.views() ?? []), ...(this.moments?.pets() ?? []), ...this.residentPetView(folkScale)];
     for (const p of this.moments?.folk() ?? []) if (seen(p)) folk.push({ ...p, lateral: 0, dog: null, balloon: null, bench: false });
     const petals = this.moments?.petals();
     this.layer.fireworks.petals(dt, petals ? this.layer.localOf(petals.lng, petals.lat) : null);

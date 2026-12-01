@@ -53,6 +53,7 @@ import {
   guitar,
   heart,
   kite,
+  planter,
   tipHat,
 } from './models.ts';
 
@@ -372,6 +373,7 @@ export class SceneLayer implements CustomLayerInterface {
     if (pick('string').length) add(pick('string'), new THREE.CylinderGeometry(0.05, 0.05, 1, 4).rotateZ(Math.PI / 2), toon());
     if (pick('acunit').length) add(pick('acunit'), acUnit(), toon(undefined, '#ffffff', true, true));
     if (pick('garden').length) add(pick('garden'), rooftopGarden(), toon(undefined, '#ffffff', true, true));
+    if (pick('planter').length) add(pick('planter'), planter(), toon(undefined, '#ffffff', true, true));
     if (pick('zebra').length) add(pick('zebra'), new THREE.PlaneGeometry(1, STRIPE.width).rotateX(-Math.PI / 2), toon(), false);
     this.screens = null;
     this.signPools = null;

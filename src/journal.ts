@@ -50,6 +50,15 @@ export interface JournalData {
   /** The townsperson you adopted, and when you last looked in (ms since epoch), for their diary. */
   resident?: ResidentSpec | null;
   lastSeen?: number;
+  /** Focus sessions: how many finished in each neighbourhood, minutes in all, the one running, and whether to hide everything while it runs. */
+  sessions: Sessions;
+}
+
+export interface Sessions {
+  done: Record<string, number>;
+  minutes: number;
+  active: { start: number; minutes: number } | null;
+  focusMode: boolean;
 }
 
 export const FREE_SHELTER = 12;
@@ -65,6 +74,7 @@ export const DEFAULTS: JournalData = {
   settings: { interactive: true, strays: true, pets: true, moments: true, stampNotes: true },
   plus: false,
   decor: [],
+  sessions: { done: {}, minutes: 0, active: null, focusMode: true },
 };
 
 /** Storage that may be missing (private browsing) or full: everything still works, just isn't kept. */
@@ -86,7 +96,7 @@ export class Journal {
       const raw = this.store?.getItem(KEY);
       if (!raw) return structuredClone(DEFAULTS);
       const d = JSON.parse(raw) as Partial<JournalData>;
-      return { ...structuredClone(DEFAULTS), ...d, settings: { ...DEFAULTS.settings, ...(d.settings ?? {}) } };
+      return { ...structuredClone(DEFAULTS), ...d, settings: { ...DEFAULTS.settings, ...(d.settings ?? {}) }, sessions: { ...structuredClone(DEFAULTS.sessions), ...(d.sessions ?? {}) } };
     } catch {
       return structuredClone(DEFAULTS);
     }

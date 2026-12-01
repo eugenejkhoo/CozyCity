@@ -17,7 +17,8 @@ import { hashOf } from './culture/strays.ts';
 import { adoptCard, journalView, settings as settingsView, shelter } from './ui/journal.ts';
 import { stampBook } from './ui/stamps.ts';
 import { diary, makeRoutine, residentName, stopAt, type ResidentSpec } from './life/resident.ts';
-import { residentCard, residentView } from './ui/journal.ts';
+import { residentCard, residentView, growView, ring } from './ui/journal.ts';
+import { GROWTH, GROWTH_NAMES, nextGrowth } from './life/growth.ts';
 import { catalogue, landmarkStamp, momentStamp, placeStamp, seasonalStamps } from './culture/stamps.ts';
 import { showAt } from './culture/fireworks.ts';
 import type { MomentKind } from './life/moments.ts';
@@ -530,6 +531,9 @@ function setFocus(on: boolean): void {
   if (on) {
     closeJournal();
     closeAdopt();
+  } else if (heldNote) {
+    showToast(heldNote);
+    heldNote = null;
   }
   tickPets();
 }
@@ -745,6 +749,7 @@ const areaName = (id: string) => CITIES.flatMap((c) => c.areas).find((a) => a.id
 /** Strays turn up now and then; your pets nap around town. */
 function tickPets(): void {
   if (loading) return;
+  world.setGrowth(journal.data.sessions.done[area.id] ?? 0);
   if (!interactive() || !journal.on('strays')) world.pets?.shoo();
   else {
     const today = dayKey();
@@ -800,6 +805,7 @@ adoptBox.addEventListener('keydown', (e) => {
 const TABS: [string, string][] = [
   ['shelter', 'Shelter'],
   ['resident', 'Resident'],
+  ['grow', 'Grow'],
   ['stamps', 'Stamps'],
   ['settings', 'Settings'],
 ];
@@ -809,7 +815,9 @@ function renderJournal(): void {
       ? settingsView(journal)
       : journalTab === 'stamps'
         ? stampBook(journal.data.stamps)
-        : journalTab === 'resident'
+        : journalTab === 'grow'
+          ? growView(growModel())
+          : journalTab === 'resident'
           ? residentView(residentModel(), residentLocal(journal.data.resident).toISOString().slice(0, 10))
           : shelter(journal, (p) => areaName(p.area));
   journalBox.querySelector('.sheet')!.innerHTML = journalView(journalTab, body, TABS);
@@ -857,6 +865,22 @@ journalBox.addEventListener('click', (e) => {
     if (set.has(d.decor)) set.delete(d.decor);
     else set.add(d.decor);
     journal.data.decor = [...set];
+    journal.save();
+  } else if (d.session) {
+    startSession(Number(d.session));
+    if (journal.data.sessions.focusMode) return;
+  } else if (d.showGrowth !== undefined) {
+    // From above, so nothing stands in the way.
+    const spot = world.growthSpot((journal.data.sessions.done[area.id] ?? 1) - 1);
+    closeJournal();
+    if (spot) map.easeTo({ center: [spot.lng, spot.lat], zoom: 19.4, pitch: 8, duration: 1600 });
+    return;
+  } else if (d.sessionStop !== undefined) {
+    journal.data.sessions.active = null;
+    journal.save();
+    tickSession();
+  } else if (d.sessionFocus !== undefined) {
+    journal.data.sessions.focusMode = !journal.data.sessions.focusMode;
     journal.save();
   } else if (d.walks !== undefined && journal.data.resident) {
     journal.data.resident.pet = d.walks || undefined;
@@ -1026,6 +1050,75 @@ adoptBox.addEventListener('click', (e) => {
   renderFollow();
   showToast(`${name} is your resident now. Their day is in your Journal.`);
 });
+
+/* ---------- focus sessions grow the town ---------- */
+
+const sessionRing = $('session-ring');
+let heldNote: string | null = null;
+
+function growModel() {
+  const s = journal.data.sessions;
+  const a = s.active;
+  return {
+    active: a ? { progress: Math.min(1, (Date.now() - a.start) / (a.minutes * 60_000)), minutes: a.minutes } : null,
+    focusMode: s.focusMode,
+    next: GROWTH_NAMES[nextGrowth(s.done[area.id] ?? 0)],
+    where: area.name,
+    grown: Object.entries(s.done)
+      .filter(([, n]) => n > 0)
+      .map(([id, n]) => ({ where: areaName(id), count: n, things: [...new Set(Array.from({ length: n }, (_, i) => GROWTH_NAMES[GROWTH[i % GROWTH.length]]))] })),
+    minutes: s.minutes,
+  };
+}
+
+function startSession(minutes: number): void {
+  journal.data.sessions.active = { start: Date.now(), minutes };
+  journal.save();
+  tickSession();
+  if (journal.data.sessions.focusMode) {
+    closeJournal();
+    setFocus(true);
+  } else renderJournal();
+}
+
+/** Every second (even in a background tab): fill the ring; when it's done, something grows here. */
+function tickSession(): void {
+  const s = journal.data.sessions;
+  const a = s.active;
+  sessionRing.hidden = !a;
+  if (!a) return;
+  const progress = (Date.now() - a.start) / (a.minutes * 60_000);
+  sessionRing.innerHTML = ring(progress);
+  sessionRing.title = 'Focus session';
+  if (progress < 1 || loading) {
+    if (!journalBox.hidden && journalTab === 'grow' && Math.floor(progress * a.minutes) !== lastShownMinute) {
+      lastShownMinute = Math.floor(progress * a.minutes);
+      renderJournal();
+    }
+    return;
+  }
+  s.active = null;
+  s.minutes += a.minutes;
+  s.done[area.id] = (s.done[area.id] ?? 0) + 1;
+  const n = s.done[area.id];
+  journal.save();
+  sessionRing.hidden = true;
+  world.setGrowth(n, true);
+  sound.chime();
+  const note = `Session done. ${GROWTH_NAMES[GROWTH[(n - 1) % GROWTH.length]].replace(/^a /, 'A ')} has appeared in ${area.name}.`;
+  if (document.body.classList.contains('focus')) heldNote = note;
+  else showToast(note);
+  if (!journalBox.hidden && journalTab === 'grow') renderJournal();
+}
+let lastShownMinute = -1;
+// A session left running when the page closed simply ends (no harm done).
+if (journal.data.sessions.active && Date.now() - journal.data.sessions.active.start > journal.data.sessions.active.minutes * 60_000) {
+  journal.data.sessions.active = null;
+  journal.save();
+}
+setInterval(tickSession, 1000);
+sessionRing.addEventListener('click', () => openJournal('grow'));
+if ('__cozy' in window) Object.assign((window as unknown as { __cozy: object }).__cozy, { finishSession: () => journal.data.sessions.active && ((journal.data.sessions.active.start -= journal.data.sessions.active.minutes * 60_000), tickSession()) });
 
 /* ---------- stamps and rare moments ---------- */
 

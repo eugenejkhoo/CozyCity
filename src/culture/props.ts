@@ -38,7 +38,9 @@ export type PropModel =
   | 'acunit'
   | 'garden'
   /** One white stripe of a zebra crossing, flat on the road. */
-  | 'zebra';
+  | 'zebra'
+  /** A wooden planter of flowers (grown by focus sessions). */
+  | 'planter';
 
 export interface Prop {
   model: PropModel;
@@ -62,7 +64,7 @@ export interface Prop {
 }
 
 /** Props drawn at the townsfolk's (toy) scale, growing with them as you zoom out. */
-export const HUMAN_SCALE: ReadonlySet<PropModel> = new Set(['hawker', 'cafe', 'vending', 'cart', 'parasol', 'towel', 'lantern', 'bulb']);
+export const HUMAN_SCALE: ReadonlySet<PropModel> = new Set(['hawker', 'cafe', 'vending', 'cart', 'parasol', 'towel', 'lantern', 'bulb', 'planter']);
 
 export interface PropContext {
   area: Area;

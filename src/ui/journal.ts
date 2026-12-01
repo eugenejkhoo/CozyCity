@@ -212,3 +212,38 @@ export function residentView(m: ResidentViewModel | null, todayKey: string): str
       <div><h4>Weekends</h4>${r.weekend.map((s) => `<p><span>${hour(s.at)}</span>${esc(STOP_LABEL(s))}</p>`).join('')}</div></div>
     <p class="note"><button class="link" data-let-go>Let ${esc(r.name)} go</button> (they'll carry on happily on their own).</p>`;
 }
+
+/* ---------- focus sessions ---------- */
+
+/** A ring that fills as the session goes (no ticking numbers). */
+export function ring(progress: number, size = 22): string {
+  const r = 9;
+  const c = 2 * Math.PI * r;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><circle cx="12" cy="12" r="${r}" fill="none" stroke="currentColor" stroke-opacity="0.2" stroke-width="3"/><circle cx="12" cy="12" r="${r}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(c * Math.min(1, progress)).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/></svg>`;
+}
+
+export function growView(m: {
+  active: { progress: number; minutes: number } | null;
+  focusMode: boolean;
+  next: string;
+  where: string;
+  grown: { where: string; count: number; things: string[] }[];
+  minutes: number;
+}): string {
+  const running = m.active
+    ? `<div class="session-now">${ring(m.active.progress, 64)}<div><p class="status">Focusing: ${Math.floor(m.active.progress * m.active.minutes)} of ${m.active.minutes} minutes</p>
+         <p class="meta">When it's done, ${esc(m.next)} appears in ${esc(m.where)}.</p><button class="chip small" data-session-stop>Stop</button></div></div>`
+    : `<div class="chips">${[15, 25, 50].map((n) => `<button class="chip" data-session="${n}">${n} minutes</button>`).join('')}</div>
+       <p class="meta">Next in ${esc(m.where)}: ${esc(m.next)}.</p>
+       <div class="chips" style="margin-top:8px"><button class="chip small" aria-pressed="${m.focusMode}" data-session-focus>Hide everything while it runs</button></div>`;
+  return `
+    <h2>Focus sessions</h2>
+    <p class="note">Settle in for a while. Each session you finish adds something to the neighbourhood you're in, there every time you come back. Stopping early is fine.</p>
+    ${running}
+    <h3 class="sub">Grown so far</h3>
+    ${
+      m.grown.length
+        ? m.grown.map((g) => `<p class="entry"><span>${g.count}</span><span class="grown"><b>${esc(g.where)}</b> · ${esc(g.things.join(', '))}${g.where === m.where ? ' <button class="link" data-show-growth>Show me</button>' : ''}</span></p>`).join('') + `<p class="note">${m.minutes} minutes of focus in all.</p>`
+        : '<p class="note">Nothing yet. Your first session adds a planter of flowers.</p>'
+    }`;
+}

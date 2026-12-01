@@ -377,3 +377,13 @@ export function heart(): THREE.BufferGeometry {
   const lobe = (z: number) => paint(at(new THREE.SphereGeometry(0.16, 10, 8), 0, 0.06, z), '#ff6f91');
   return merge([lobe(-0.11), lobe(0.11), paint(at(new THREE.ConeGeometry(0.26, 0.32, 4).rotateX(Math.PI).rotateY(Math.PI / 4).scale(0.6, 1, 1), 0, -0.14, 0), '#ff6f91')]);
 }
+
+/** A wooden planter box of flowers (the instance colour is the flowers'). */
+export function planter(): THREE.BufferGeometry {
+  const box = paint(at(new THREE.BoxGeometry(1.2, 0.45, 0.55), 0, 0.225, 0), '#c9a27a');
+  const soil = paint(at(new THREE.BoxGeometry(1.1, 0.05, 0.45), 0, 0.46, 0), '#7a5a48');
+  const leaves = paint(at(new THREE.SphereGeometry(0.32, 8, 6).scale(1.8, 0.6, 0.8), 0, 0.55, 0), '#8cc28a');
+  const blooms = [-0.42, -0.2, 0.02, 0.24, 0.44].map((x, i) => at(new THREE.SphereGeometry(0.1, 7, 5), x, 0.72 + (i % 2) * 0.06, (i % 2 ? 1 : -1) * 0.08));
+  // Box and leaves keep their own colours (painted), the blooms take the instance colour (white).
+  return merge([box, soil, leaves, ...blooms.map((b) => paint(b, '#ffffff'))]);
+}

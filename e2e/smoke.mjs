@@ -135,6 +135,28 @@ const CASES = [
       return { crowd: r.crowd, stamps: s.shown, fails };
     },
   },
+  // A focus session: when it's done, something grows in the neighbourhood.
+  {
+    name: 'focus-session-grows',
+    hash: 'tokyo/asakusa?t=15&d=6&w=clear',
+    min: { people: 100 },
+    async extra(page) {
+      await page.click('#journal-open');
+      await page.click('[data-tab="grow"]');
+      await page.click('[data-session-focus]');
+      await page.click('[data-session="15"]');
+      const ring = await page.evaluate(() => !document.getElementById('session-ring').hidden);
+      await page.evaluate(() => window.__cozy.finishSession());
+      await page.waitForTimeout(1500);
+      const r = await page.evaluate(() => ({ done: window.__cozy.journal.data.sessions.done.asakusa ?? 0, planters: window.__cozy.world.layer.props.filter((p) => p.list[0]?.model === 'planter').reduce((a, p) => a + p.mesh.count, 0) }));
+      const fails = [];
+      if (!ring) fails.push('no progress ring while the session runs');
+      if (r.done !== 1) fails.push(`sessions done ${r.done}`);
+      if (r.planters < 1) fails.push('nothing grew');
+      await page.click('[data-journal-close]').catch(() => undefined);
+      return { grown: r.planters, fails };
+    },
+  },
   // A link to New Year's Eve in Sydney: fireworks over the harbour and a crowd by the water.
   {
     name: 'sydney-new-year-fireworks',

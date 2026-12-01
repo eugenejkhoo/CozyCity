@@ -23,6 +23,8 @@ import { chooseFacade, seedOf } from './culture/facades.ts';
 import { showAt, showNight, showsOn, viewingCrowd } from './culture/fireworks.ts';
 import { launchSites, viewingPlaces } from './life/viewing.ts';
 import { settleSnow } from './life/snow.ts';
+import { growthProps, growthSpots } from './life/growth.ts';
+import type { Prop } from './culture/props.ts';
 import { PetLife, type PetView, type ShownPet } from './life/pets.ts';
 import type { Stray } from './culture/strays.ts';
 import { Moments, type MomentKind } from './life/moments.ts';
@@ -163,6 +165,10 @@ export class World {
   private residentInside = '';
   private residentLast: { lng: number; lat: number } | null = null;
   private lastMoment: Moment | null = null;
+  /** The neighbourhood's own props, spots for what focus sessions grow, and how many have grown here. */
+  private baseProps: Prop[] = [];
+  private growSpots: { lng: number; lat: number }[] = [];
+  private grown = 0;
   private petViews: PetView[] = [];
   /** Last counts, for the sound. */
   view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
@@ -258,6 +264,9 @@ export class World {
     this.layer.setOrigin(area.lng, area.lat);
     this.layer.setShowSites(this.sites, centre);
     this.layer.setTheme(theme);
+    this.baseProps = props;
+    this.growSpots = growthSpots(this.graph, { ...centre, radius: area.radius }, (lng, lat) => outdoors(lng, lat) && !wet(lng, lat));
+    this.grown = 0;
     this.layer.setProps(props);
     const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
     this.moments = new Moments(this.graph, { ...centre, radius: area.radius, id: area.id }, data, this.places, landmarks, outdoors, wet, toyHeight, seeded(29 + area.id.length), performance.now() / 1000);
@@ -519,6 +528,22 @@ export class World {
     const side = (walking ? 0.6 : 1.1) * folkScale + (v.lateral ?? 0);
     const at = offset(v.lng, v.lat, -Math.cos(v.heading) * back - Math.sin(v.heading) * side, -Math.sin(v.heading) * back + Math.cos(v.heading) * side);
     return [{ id: pet.id, kind: pet.kind, pattern: patternOf(pet.pattern), ...at, heading: v.heading, pose: walking ? 'walk' : 'sit', y: 0, alpha: p.alpha, phase: v.phase, stray: false, collar: pet.collar ?? null }];
+  }
+
+  /* ---------- focus sessions grow the town ---------- */
+
+  /** Show what `count` finished focus sessions have grown here (with a sparkle on the newest, if `celebrate`). */
+  setGrowth(count: number, celebrate = false): void {
+    if (count === this.grown || !this.area) return;
+    this.grown = count;
+    this.layer.setProps([...this.baseProps, ...growthProps(this.growSpots, count, this.area.id)]);
+    const spot = this.growSpots[count - 1];
+    if (celebrate && spot) this.layer.fireworks.sparkle(this.layer.localOf(spot.lng, spot.lat));
+  }
+
+  /** Where the newest addition is (to glide over and see it). */
+  growthSpot(i: number): { lng: number; lat: number } | null {
+    return this.growSpots[i] ?? null;
   }
 
   /** Maybe begin a rare moment (returns its kind if one began). */

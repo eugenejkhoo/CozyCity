@@ -121,6 +121,13 @@ notifications. Focus mode hides it all.
   night; one of your pets can walk with them. **Journal → Resident** shows
   where they are now, their week, and a diary of what they got up to while you
   were away.
+- **Focus sessions that grow the town** (**Journal → Grow**): start a 15, 25
+  or 50 minute session (it can hide everything else while it runs). A small
+  ring by the clock fills as it goes, with no ticking numbers. When it's done,
+  a soft chime, a little sparkle, and something new in the neighbourhood
+  you're in: a planter of flowers, a young tree, a café table, a tree in
+  fairy lights. They're there every time you come back. Stopping early is
+  fine; nothing is lost and nothing is said.
 - **Rare little moments.** Keep a neighbourhood open and now and then
   something happens: a busker draws a crowd on a square (with a quiet guitar
   when they're on screen), a couple has wedding photos outside a temple,

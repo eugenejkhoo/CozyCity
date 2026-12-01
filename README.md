@@ -99,6 +99,29 @@ and then on Friday at 23:00: the zoo empties at closing time and the crowds move
 to the bars along the river. Or **Watch a day** in Shanghai's French
 Concession for the tai chi at dawn and dancing after dinner.
 
+## Watch it grow (prototype)
+
+In **DUMBO** and the **West Village**, the hourglass on the place card plays
+the neighbourhood from 1800 to today, a year every second (about four
+minutes):
+- buildings rise in the year they went up;
+- horses and carriages give way to early cars, then today's traffic;
+- dirt lanes are paved around the turn of the century;
+- the Brooklyn Bridge (1883), the Manhattan Bridge (1909) and Jane's Carousel
+  (2011) appear in their years, with a few real moments captioned on the way.
+
+Pause it, scrub through the years, or jump to **Today**, where the live town
+carries on. A link can start it at a year: `#new-york/dumbo?history=1850`.
+
+Building years come from New York City's own building records (NYC Open Data,
+Building Footprints) where they match a building on the map; the rest are
+estimated from the records around them, and the bar says how many were
+matched. Older years in the city's records are often approximate.
+`scripts/history/nyc.mjs` fetches them into `public/history/`. Until those
+files are added, every year is an estimate, and the bar says so.
+
+`scripts/clip.mjs` renders a short video of a playback (needs ffmpeg).
+
 ## The journal: strays, your shelter, and more
 
 Everything here is optional (**Journal → Settings** switches any of it off,
@@ -242,6 +265,8 @@ notifications. Focus mode hides it all.
 
 - Map: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org),
   data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+- Building years (Watch it grow): [NYC Open Data](https://opendata.cityofnewyork.us)
+  Building Footprints, under the NYC Open Data Terms of Use.
 - Weather: [Open-Meteo](https://open-meteo.com). Its free API is for
   non-commercial use. A paid product needs their commercial plan, or another
   weather source behind a small server.
@@ -260,6 +285,9 @@ notifications. Focus mode hides it all.
   landmarks' images are protected for commercial use (the Sydney Opera House
   is deliberately left out); check before selling merchandise or ads that
   feature them.
+- Watch it grow is a prototype for two New York neighbourhoods. Streets,
+  coastlines and the bridges' roads are today's throughout; only the buildings,
+  traffic, paving, landmarks and street things change with the years.
 - Facades are chosen by kind of building and city, so a building looks like
   its type, not necessarily like the actual building there.
 - Fireworks and snow show only when the date (real, or in a link) and the

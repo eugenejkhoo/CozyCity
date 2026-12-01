@@ -22,6 +22,7 @@ import { GROWTH, GROWTH_NAMES, nextGrowth } from './life/growth.ts';
 import { makePostcard } from './ui/postcard.ts';
 import { stampImage } from './ui/stamps.ts';
 import { CITY_COLOUR } from './culture/stamps.ts';
+import { HISTORY_AREAS, milestoneAt, paved, START_YEAR, thisYear, type HistoryFile } from './history/timeline.ts';
 import { catalogue, landmarkStamp, momentStamp, placeStamp, seasonalStamps } from './culture/stamps.ts';
 import { showAt } from './culture/fireworks.ts';
 import type { MomentKind } from './life/moments.ts';
@@ -100,6 +101,14 @@ let lapse: { hour: number; from: number } | null = null;
 let live: Weather = { ...FALLBACK, utcOffset: solarOffset(area.lng) };
 let dark = -1;
 let loading = true;
+/** "Watch it grow": a playback under way (the year shown, playing or paused), one asked for by a link, and what's drawn. */
+let playback: { year: number; playing: boolean; caption: string } | null = null;
+let pendingHistory: number | null = (() => {
+  const m = location.hash.match(/[?&]history=(\d{4})/);
+  return m ? Math.max(START_YEAR, Math.min(thisYear(), Number(m[1]))) : null;
+})();
+let palettePaved = 1;
+let shownYear = -1;
 
 function save(): void {
   try {
@@ -170,6 +179,7 @@ function curtain(on: boolean, text = ''): void {
 
 async function enterArea(c: City, a: Area, fade = true): Promise<void> {
   follow(null);
+  endHistory();
   city = c;
   area = a;
   loading = true;
@@ -193,6 +203,9 @@ async function enterArea(c: City, a: Area, fade = true): Promise<void> {
   }
   loading = false;
   renderInfo();
+  $('history-open').hidden = !HISTORY_AREAS.has(a.id);
+  if (pendingHistory !== null && HISTORY_AREAS.has(a.id)) void startHistory(pendingHistory);
+  pendingHistory = null;
 }
 
 /* ---------- time of day and weather ---------- */
@@ -216,6 +229,8 @@ function shownDate(): { month: number; day: number } {
 }
 
 function shownHour(): number {
+  // "Watch it grow" holds a late-afternoon light (no day and night flicker at a year a second).
+  if (playback) return 17;
   if (lapse) return lapse.hour % 24;
   if (timeMode !== 'live') return timeMode;
   const local = localNow();
@@ -247,10 +262,12 @@ function instant(): Date {
 let paletteSnow = 0;
 function updateSky(force = false): void {
   const alt = sunAltitude(instant(), area.lat, area.lng);
-  const d = Math.round(darkness(alt) * 100) / 100;
+  // "Watch it grow" plays in a warm, clear afternoon light whatever the season.
+  const d = playback ? 0.1 : Math.round(darkness(alt) * 100) / 100;
   if (!force && Math.abs(d - dark) < 0.01) return;
   dark = d;
-  if (styleReady) applyPalette(map, dark, world.theme, Math.max(0, world.snow));
+  if (styleReady) applyPalette(map, dark, world.theme, Math.max(0, world.snow), playback ? paved(playback.year) : 1);
+  palettePaved = playback ? paved(playback.year) : 1;
   paletteSnow = Math.max(0, world.snow);
   document.body.classList.toggle('night', dark > 0.6);
 }
@@ -284,7 +301,11 @@ function renderInfo(): void {
   $('clock').textContent = `${clockText(shownHour())}${day}${chosen}`;
   const temp = w.temperature === null ? '' : ` · ${Math.round(w.temperature)}°`;
   $('sky').textContent = `${w.text}${temp}${weatherMode === 'live' ? '' : ' (chosen)'}`;
-  const fest = loading ? [] : world.festivals.filter((f) => f.id !== 'lanterns');
+  const fest = loading || playback ? [] : world.festivals.filter((f) => f.id !== 'lanterns');
+  if (playback) {
+    $('clock').textContent = 'From 1800 to today';
+    $('sky').textContent = 'A year every second';
+  }
   $('festival').textContent = fest.map((f) => f.name).join(' · ');
   $('festival').hidden = !fest.length;
   $('lapse-stop').hidden = !lapse;
@@ -335,6 +356,7 @@ function frame(now: number): void {
   }
   if (Math.abs(Math.max(0, world.snow) - paletteSnow) > 0.03) updateSky(true);
   if (followed) followCamera(dt, now);
+  if (playback) stepHistory(dt);
 
   perf.frames++;
   if (now - perf.since > 4000) {
@@ -697,6 +719,7 @@ function specialNotes(): { at: number; id: string; text: string }[] {
   return [];
 }
 function tellNotes(now: number, precipitation: 'none' | 'rain' | 'snow'): void {
+  if (playback) return;
   const local = localNow();
   const note = notes.check(
     {
@@ -746,7 +769,7 @@ let adopting: Stray | null = null;
 let journalTab = 'shelter';
 
 /** The interactive layer is on (and not hidden by focus mode). */
-const interactive = () => journal.data.settings.interactive && !document.body.classList.contains('focus');
+const interactive = () => journal.data.settings.interactive && !document.body.classList.contains('focus') && !playback;
 const areaName = (id: string) => CITIES.flatMap((c) => c.areas).find((a) => a.id === id)?.name ?? id;
 
 /** Strays turn up now and then; your pets nap around town. */
@@ -1123,6 +1146,111 @@ setInterval(tickSession, 1000);
 sessionRing.addEventListener('click', () => openJournal('grow'));
 if ('__cozy' in window) Object.assign((window as unknown as { __cozy: object }).__cozy, { finishSession: () => journal.data.sessions.active && ((journal.data.sessions.active.start -= journal.data.sessions.active.minutes * 60_000), tickSession()) });
 
+/* ---------- "Watch it grow": the neighbourhood from 1800 to today ---------- */
+
+const historyBox = $('history');
+
+async function startHistory(from = START_YEAR): Promise<void> {
+  if (loading || !HISTORY_AREAS.has(area.id)) return;
+  let file: HistoryFile | null = null;
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}history/${area.id}.json`);
+    if (res.ok) file = (await res.json()) as HistoryFile;
+  } catch {
+    /* no records: estimates throughout */
+  }
+  const { matched } = world.setHistory(file);
+  follow(null);
+  pop.hidden = true;
+  openPanel = null;
+  closeJournal();
+  playback = { year: from, playing: true, caption: '' };
+  document.body.classList.add('history');
+  $<HTMLInputElement>('history-scrub').max = String(thisYear());
+  $('history-source').textContent = file
+    ? `Dates: New York City building records (${Math.round(matched * 100)}% matched; the rest estimated)`
+    : 'Dates: estimated (the city’s building records aren’t loaded yet)';
+  historyBox.hidden = false;
+  shownYear = -1;
+  world.setYear(from);
+  renderHistory();
+  updateSky(true);
+  renderInfo();
+  // A view over the whole neighbourhood, turning slowly.
+  map.easeTo({ center: [area.lng, area.lat], zoom: Math.max(minZoomFor(area) + 0.6, area.zoom - 1.3), pitch: 58, duration: 1500 });
+}
+
+function endHistory(reached = false): void {
+  if (!playback) return;
+  playback = null;
+  document.body.classList.remove('history');
+  historyBox.hidden = true;
+  world.setYear(null);
+  updateSky(true);
+  renderInfo();
+  if (reached) showToast(`And here's ${area.name} today.`);
+}
+
+/** At a year a second: buildings rise in their year, the roads and traffic change with the times. */
+function stepHistory(dt: number): void {
+  if (!playback) return;
+  if (playback.playing) {
+    playback.year = Math.min(thisYear() + 0.999, playback.year + dt);
+    if (!map.isMoving()) map.setBearing(map.getBearing() + dt * 1.5);
+  }
+  world.setYear(playback.year);
+  if (Math.abs(paved(playback.year) - palettePaved) > 0.04) updateSky(true);
+  renderHistory();
+  if (playback.year >= thisYear() + 0.99) endHistory(true);
+}
+
+function renderHistory(): void {
+  if (!playback) return;
+  const y = Math.floor(playback.year);
+  if (y !== shownYear) {
+    shownYear = y;
+    $('history-year').textContent = String(y);
+    const scrub = $<HTMLInputElement>('history-scrub');
+    if (document.activeElement !== scrub) scrub.value = String(y);
+    const m = milestoneAt(area.id, playback.year);
+    const caption = m ? m.text : '';
+    if (caption !== playback.caption) {
+      playback.caption = caption;
+      $('history-caption').textContent = caption;
+    }
+  }
+  $('history-play').textContent = playback.playing ? 'Pause' : 'Play';
+}
+
+$('history-open').addEventListener('click', () => void startHistory());
+$('history-play').addEventListener('click', () => {
+  if (!playback) return;
+  playback.playing = !playback.playing;
+  renderHistory();
+});
+$('history-today').addEventListener('click', () => endHistory(true));
+$<HTMLInputElement>('history-scrub').addEventListener('input', (e) => {
+  if (!playback) return;
+  playback.year = Number((e.target as HTMLInputElement).value);
+  shownYear = -1;
+  world.setYear(playback.year);
+  updateSky(true);
+  renderHistory();
+});
+if ('__cozy' in window)
+  Object.assign((window as unknown as { __cozy: object }).__cozy, {
+    startHistory: (from?: number) => startHistory(from),
+    historyState: () => playback,
+    setHistoryYear: (y: number) => {
+      if (!playback) return;
+      playback.year = y;
+      playback.playing = false;
+      world.setYear(y);
+      updateSky(true);
+      renderHistory();
+    },
+  });
+
 /* ---------- postcards ---------- */
 
 const postcardBox = $('postcard');
@@ -1204,7 +1332,7 @@ function spot(id: string, seen: boolean, dt: number): void {
 }
 
 function tickStamps(dt: number): void {
-  if (!journal.data.settings.interactive) return;
+  if (!journal.data.settings.interactive || playback) return;
   earn(placeStamp(area.id));
   const d = shownDate();
   const show = showAt(city.theme, area.id, d, shownHour());

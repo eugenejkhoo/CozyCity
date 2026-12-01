@@ -175,6 +175,34 @@ const CASES = [
       return { postcard: `${r.w}x${r.h}`, fails };
     },
   },
+  // "Watch it grow": a link opens DUMBO in 1850; buildings rise by their year, bridges open in theirs.
+  {
+    name: 'history-dumbo',
+    hash: 'new-york/dumbo?history=1850',
+    min: { people: 20 },
+    async extra(page) {
+      await page.waitForFunction(() => !!window.__cozy.historyState(), null, { timeout: 15_000 }).catch(() => undefined);
+      const at = (y) =>
+        page.evaluate((y) => {
+          window.__cozy.setHistoryYear(y);
+          const w = window.__cozy.world;
+          return { built: w.builtShare, bridges: w.layer.landmarks.children.length, era: w.era, bar: !document.getElementById('history').hidden, year: document.getElementById('history-year').textContent };
+        }, y);
+      const fails = [];
+      const y1850 = await at(1850);
+      if (!y1850.bar) fails.push('the playback did not start from the link');
+      if (y1850.year !== '1850') fails.push(`the bar shows ${y1850.year}`);
+      if (!(y1850.built > 0 && y1850.built < 0.8)) fails.push(`in 1850, ${Math.round(y1850.built * 100)}% of buildings stand`);
+      if (y1850.bridges !== 0) fails.push('bridges stand in 1850');
+      if (y1850.era !== 'carriage') fails.push(`1850 has ${y1850.era} traffic`);
+      const y1890 = await at(1890);
+      if (y1890.bridges < 1) fails.push('no Brooklyn Bridge in 1890');
+      await page.click('#history-today');
+      const today = await page.evaluate(() => ({ playing: !!window.__cozy.historyState(), built: window.__cozy.world.builtShare }));
+      if (today.playing || today.built !== 1) fails.push('"Today" did not bring back today');
+      return { built1850: Math.round(y1850.built * 100), fails };
+    },
+  },
   // A link to New Year's Eve in Sydney: fireworks over the harbour and a crowd by the water.
   {
     name: 'sydney-new-year-fireworks',

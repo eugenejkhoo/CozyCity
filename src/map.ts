@@ -146,13 +146,18 @@ const NIGHT_ROLE: Partial<Record<Role, keyof Theme['night']>> = { land: 'land', 
 const SNOWY: Partial<Record<Role, number>> = { land: 0.85, residential: 0.85, park: 0.9, wood: 0.8, table: 0.75, path: 0.6, roadMinor: 0.45, roadMajor: 0.3, roadMotorway: 0.25, roadCasing: 0.3 };
 
 /** Recolour everything for a darkness level (0 day … 1 night) and snow cover (0 … 1). */
-export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme, snow = 0): void {
+/** Roads that were dirt lanes before they were paved ("Watch it grow"). */
+const ROADS: ReadonlySet<Role> = new Set(['roadMinor', 'roadMajor', 'roadMotorway', 'roadCasing', 'path']);
+
+export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme, snow = 0, paved = 1): void {
   const snowWhite = mix('#f7f8fc', '#c3c6dd', Math.min(1, dark * 1.2));
+  const dirt = mix('#dcc5a2', '#4f443d', Math.min(1, dark * 1.2));
   for (const [id, roles] of Object.entries(ROLES)) {
     if (!map.getLayer(id)) continue;
     // Property names come from our own ROLES table above.
     for (const [role, prop] of roles) {
-      const c = roleColour(role, dark, theme);
+      let c = roleColour(role, dark, theme);
+      if (paved < 1 && ROADS.has(role)) c = mix(c, dirt, (1 - paved) * 0.85);
       map.setPaintProperty(id, prop as Parameters<typeof map.setPaintProperty>[1], snow > 0 ? mix(c, snowWhite, snow * (SNOWY[role] ?? 0)) : c);
     }
   }

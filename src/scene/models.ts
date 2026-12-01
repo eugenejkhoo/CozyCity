@@ -387,3 +387,25 @@ export function planter(): THREE.BufferGeometry {
   // Box and leaves keep their own colours (painted), the blooms take the instance colour (white).
   return merge([box, soil, leaves, ...blooms.map((b) => paint(b, '#ffffff'))]);
 }
+
+/** A horse and carriage (before cars), about a car's length, facing +x. The carriage takes the instance colour. */
+export const horseCart = {
+  horse: () => {
+    const brown = '#9a6b4f';
+    const legs = [0.55, 1.15].flatMap((x) => [-0.18, 0.18].map((z) => paint(at(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 5), x + 0.9, 0.45, z), '#7a5240')));
+    return merge([
+      paint(at(new RoundedBoxGeometry(1.0, 0.55, 0.5, 2, 0.2), 1.75, 1.15, 0), brown),
+      paint(at(new RoundedBoxGeometry(0.55, 0.3, 0.3, 2, 0.12).rotateZ(0.6), 2.35, 1.6, 0), brown),
+      paint(at(new THREE.BoxGeometry(0.4, 0.1, 0.12), 2.1, 1.85, 0), '#4a3428'),
+      ...legs,
+    ]);
+  },
+  body: () =>
+    merge([
+      paint(at(new RoundedBoxGeometry(1.7, 1.1, 1.5, 2, 0.25), -0.55, 1.15, 0), '#ffffff'),
+      paint(at(new RoundedBoxGeometry(1.9, 0.12, 1.6, 2, 0.05), -0.55, 1.75, 0), '#3d3a45'),
+      ...[-1.1, 0.0].flatMap((x) => [-0.8, 0.8].map((z) => paint(at(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 12).rotateX(Math.PI / 2), x, 0.42, z), '#5a4030'))),
+      paint(at(new THREE.BoxGeometry(1.4, 0.05, 0.05), 0.75, 0.95, 0.25), '#5a4030'),
+      paint(at(new THREE.BoxGeometry(1.4, 0.05, 0.05), 0.75, 0.95, -0.25), '#5a4030'),
+    ]),
+};

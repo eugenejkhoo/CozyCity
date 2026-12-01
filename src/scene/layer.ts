@@ -52,6 +52,7 @@ import {
   bouquet,
   guitar,
   heart,
+  horseCart,
   kite,
   planter,
   tipHat,
@@ -118,6 +119,8 @@ export interface Frame {
   folkScale: number;
   /** Strays and your pets. */
   pets?: PetView[];
+  /** What's on the roads ("Watch it grow"): horses and carriages before cars. */
+  era?: 'carriage' | 'vintage' | 'modern';
   /** Rare moments: what people hold or set down, and kites. */
   momentProps?: MomentProp[];
   kites?: KiteView[];
@@ -162,6 +165,7 @@ export class SceneLayer implements CustomLayerInterface {
   private momentMeshes: Record<MomentProp['model'], THREE.InstancedMesh> | null = null;
   private kiteMesh: THREE.InstancedMesh | null = null;
   private heartMesh: THREE.InstancedMesh | null = null;
+  private carriageMeshes: { horse: THREE.InstancedMesh; body: THREE.InstancedMesh } | null = null;
   private kiteStrings: THREE.LineSegments | null = null;
   private metre = 1;
   private base = new THREE.Matrix4();
@@ -225,6 +229,8 @@ export class SceneLayer implements CustomLayerInterface {
     this.momentMeshes = { guitar: instanced(guitar(), propMat, 8, false), hat: instanced(tipHat(), propMat, 8, false), bouquet: instanced(bouquet(), propMat, 8, false) };
     this.kiteMesh = instanced(kite(), toon(this.glow, '#ffffff', true), 8);
     this.heartMesh = instanced(heart(), toon(this.lanternGlow, '#ffffff', true), 2, false);
+    this.carriageMeshes = { horse: instanced(horseCart.horse(), toon(undefined, '#ffffff', true), MAX.cars, false), body: instanced(horseCart.body(), toon(undefined, '#ffffff', true), MAX.cars) };
+    this.scene.add(this.carriageMeshes.horse, this.carriageMeshes.body);
     this.scene.add(this.heartMesh);
     this.kiteStrings = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 6), 3).setUsage(THREE.DynamicDrawUsage)), new THREE.LineBasicMaterial({ color: '#f4f0ff', transparent: true, opacity: 0.85 }));
     this.kiteStrings.frustumCulled = false;
@@ -563,15 +569,27 @@ export class SceneLayer implements CustomLayerInterface {
     this.landmarkGlow.value = 0.22 * night;
     for (const a of this.animals) a.mesh.rotation.y = a.heading + Math.sin(now / 2600 + a.phase) * 0.25;
 
+    // Before cars: horses and carriages.
+    if (this.carriageMeshes) {
+      const n = f.era === 'carriage' ? Math.min(f.cars.length, MAX.cars) : 0;
+      for (let i = 0; i < n; i++) {
+        const c = f.cars[i];
+        const trot = Math.abs(Math.sin(now / 180 + i)) * 0.06 * f.carScale;
+        this.put(this.carriageMeshes.horse, i, c, f.carScale, { y: trot });
+        this.put(this.carriageMeshes.body, i, c, f.carScale);
+      }
+      this.finish(this.carriageMeshes.horse, n);
+      this.finish(this.carriageMeshes.body, n);
+    }
     // Cars: moving ones first, then parked ones share the body and cabin meshes.
-    const all = [...f.cars.slice(0, MAX.cars), ...f.parked.slice(0, MAX.parked)];
+    const all = f.era === 'carriage' ? [] : [...f.cars.slice(0, MAX.cars), ...f.parked.slice(0, MAX.parked)];
     all.forEach((c, i) => {
       this.put(m.carBody, i, c, f.carScale);
       this.put(m.carCabin, i, c, f.carScale);
     });
     this.finish(m.carBody, all.length);
     this.finish(m.carCabin, all.length);
-    const moving = Math.min(f.cars.length, MAX.cars);
+    const moving = f.era === 'carriage' ? 0 : Math.min(f.cars.length, MAX.cars);
     for (let i = 0; i < moving; i++) {
       this.put(m.carLamps, i, f.cars[i], f.carScale);
       // The headlight pool reaches out in front of the car.

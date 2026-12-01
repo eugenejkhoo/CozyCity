@@ -117,8 +117,9 @@ Building years come from New York City's own building records (NYC Open Data,
 Building Footprints) where they match a building on the map; the rest are
 estimated from the records around them, and the bar says how many were
 matched. Older years in the city's records are often approximate.
-`scripts/history/nyc.mjs` fetches them into `public/history/`. Until those
-files are added, every year is an estimate, and the bar says so.
+They're in `public/history/` (about 75% of DUMBO's buildings and 92% of
+the West Village's matched). To refresh them, run **Actions → Fetch history
+data** on GitHub (`scripts/history/nyc.mjs`) and commit the result.
 
 `scripts/clip.mjs` renders a short video of a playback (needs ffmpeg).
 

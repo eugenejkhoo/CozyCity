@@ -3,7 +3,7 @@
  * rendered frame by frame (so a slow machine still makes a smooth video),
  * with the year bar showing and the camera turning slowly.
  *
- *   node scripts/clip.mjs [base-url] [area-hash] [seconds] [out.mp4]
+ *   node scripts/clip.mjs [base-url] [area-hash] [seconds] [out.mp4] [WxH]
  *
  * Needs the dev server (or a built site) running, Playwright, and ffmpeg.
  */
@@ -17,6 +17,7 @@ const BASE = (process.argv[2] ?? 'http://localhost:5173/').replace(/\/?$/, '/');
 const HASH = process.argv[3] ?? 'new-york/dumbo';
 const SECONDS = Number(process.argv[4] ?? 30);
 const OUT = process.argv[5] ?? 'cozy-city-history.mp4';
+const [W, H] = (process.argv[6] ?? '1920x1080').split('x').map(Number);
 const FPS = 24;
 const FROM = 1800;
 const TO = new Date().getFullYear();
@@ -28,7 +29,7 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } } : {}),
 });
-const page = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage();
+const page = await (await browser.newContext({ viewport: { width: W, height: H } })).newPage();
 await page.goto(`${BASE}?debug#${HASH}?w=clear`);
 await page.click('#enter-quiet', { timeout: 30_000 });
 await page.waitForFunction(() => !document.getElementById('curtain')?.classList.contains('up'), null, { timeout: 60_000 });

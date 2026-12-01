@@ -89,9 +89,10 @@ workflow sets the base path from the repository's name).
 
 The address bar is always a link to what you're looking at, for example
 `#tokyo/ueno?t=21.5&d=5` (Ueno at 9:30 pm on a Friday). Add a date to visit
-another day of the year: `#sydney/circular-quay?t=23.9&date=2026-12-31` is
-New Year's Eve on the harbour, a few minutes before the fireworks (seasons and
-festivals follow the date too). Zoom right in to see the townsfolk's faces.
+another day of the year: `#sydney/circular-quay?t=0.05&date=2027-01-01` is
+three minutes into the midnight fireworks over the harbour (a chosen time stays
+put, so the show keeps going; leave out `t` to follow the clock on that date).
+Seasons and festivals follow the date too. Zoom right in to see the townsfolk's faces.
 
 Try **Singapore Zoo** at 11:00 and then at 23:00, or **Clarke Quay** at noon
 and then on Friday at 23:00: the zoo empties at closing time and the crowds move

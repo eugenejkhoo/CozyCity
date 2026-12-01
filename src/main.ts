@@ -15,6 +15,10 @@ import { straysFor, type Stray } from './culture/strays.ts';
 import { dayKey, Journal, type Pet } from './journal.ts';
 import { hashOf } from './culture/strays.ts';
 import { adoptCard, journalView, settings as settingsView, shelter } from './ui/journal.ts';
+import { stampBook } from './ui/stamps.ts';
+import { catalogue, landmarkStamp, momentStamp, placeStamp, seasonalStamps } from './culture/stamps.ts';
+import { showAt } from './culture/fireworks.ts';
+import type { MomentKind } from './life/moments.ts';
 
 /** 'live' follows the real clock where you're looking; a number is a chosen local hour (0–24). */
 type TimeMode = 'live' | number;
@@ -348,6 +352,9 @@ function frame(now: number): void {
     if (!loading) {
       tellNotes(now, precipitation);
       tickPets();
+      tickMoments(now);
+      tickStamps((now - lastStampTick) / 1000);
+      lastStampTick = now;
     }
   }
 }
@@ -607,7 +614,8 @@ map.on('click', (e) => {
   // A pet first (they're small), then a person to follow.
   const pet = interactive() ? world.pickPet(e.point.x, e.point.y) : null;
   if (pet) {
-    if (pet.stray) {
+    if (pet.id === 'moment-cat') showToast('A cat up on the rooftop, watching the town go by.');
+    else if (pet.stray) {
       const s = straysFor(city.theme, area.id).find((x) => x.id === pet.id);
       if (s && !journal.has(s.id)) openAdopt(s);
     } else {
@@ -635,11 +643,29 @@ map.on('mousemove', (e) => {
 const notes = new Notes();
 const toast = $('toast');
 let toastTimer = 0;
+/** Small notes, one at a time: if one is showing, the next waits its turn (and stale ones are dropped). */
+const toastQueue: { text: string; at: number }[] = [];
+let toastBusy = false;
 function showToast(text: string): void {
-  toast.textContent = text;
+  if (toastQueue.some((t) => t.text === text) || toast.textContent === text && toastBusy) return;
+  toastQueue.push({ text, at: performance.now() });
+  if (!toastBusy) nextToast();
+}
+function nextToast(): void {
+  while (toastQueue.length && performance.now() - toastQueue[0].at > 60_000) toastQueue.shift();
+  const next = toastQueue.shift();
+  if (!next) {
+    toastBusy = false;
+    return;
+  }
+  toastBusy = true;
+  toast.textContent = next.text;
   toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.remove('show'), 6500);
+  toastTimer = window.setTimeout(() => {
+    toast.classList.remove('show');
+    window.setTimeout(nextToast, 700);
+  }, 5200);
 }
 const startedAt = performance.now();
 /** New Year's Eve notes (temple bells, the ball drop, Happy New Year) on the nights they belong to. */
@@ -759,10 +785,11 @@ adoptBox.addEventListener('keydown', (e) => {
 
 const TABS: [string, string][] = [
   ['shelter', 'Shelter'],
+  ['stamps', 'Stamps'],
   ['settings', 'Settings'],
 ];
 function renderJournal(): void {
-  const body = journalTab === 'settings' ? settingsView(journal) : shelter(journal, (p) => areaName(p.area));
+  const body = journalTab === 'settings' ? settingsView(journal) : journalTab === 'stamps' ? stampBook(journal.data.stamps) : shelter(journal, (p) => areaName(p.area));
   journalBox.querySelector('.sheet')!.innerHTML = journalView(journalTab, body, TABS);
 }
 function openJournal(tab = journalTab): void {
@@ -816,6 +843,60 @@ journalBox.addEventListener('click', (e) => {
   }
   renderJournal();
 });
+
+/* ---------- stamps and rare moments ---------- */
+
+const STAMP_NAMES = new Map(catalogue().map((d) => [d.id, d.name]));
+let lastStampTick = performance.now();
+/** How long each landmark or moment has been in view (seconds). */
+const inView = new Map<string, number>();
+
+function earn(id: string): void {
+  if (!STAMP_NAMES.has(id) || !journal.stamp(id, dayKey())) return;
+  if (journal.on('stampNotes') && !document.body.classList.contains('focus')) showToast(`New stamp: ${STAMP_NAMES.get(id)}.`);
+  if (!journalBox.hidden && journalTab === 'stamps') renderJournal();
+}
+
+/** On screen (well inside the edges), close enough to see. */
+function visible(p: { lng: number; lat: number }, minZoom = 16.4): boolean {
+  if (map.getZoom() < minZoom) return false;
+  const s = map.project([p.lng, p.lat]);
+  return s.x > innerWidth * 0.08 && s.x < innerWidth * 0.92 && s.y > innerHeight * 0.06 && s.y < innerHeight * 0.88;
+}
+function spot(id: string, seen: boolean, dt: number): void {
+  if (!seen) return void inView.delete(id);
+  const t = (inView.get(id) ?? 0) + dt;
+  inView.set(id, t);
+  if (t >= 1.5) earn(id);
+}
+
+function tickStamps(dt: number): void {
+  if (!journal.data.settings.interactive) return;
+  earn(placeStamp(area.id));
+  const d = shownDate();
+  const show = showAt(city.theme, area.id, d, shownHour());
+  const newYear = !!show || (d.month === 0 && d.day === 1 && shownHour() < 0.5) || (city.theme === 'tokyo' || city.theme === 'shanghai' ? d.month === 11 && d.day === 31 && shownHour() >= 23.5 : false);
+  for (const id of seasonalStamps(city.theme, world.festivals.map((f) => f.id), world.trees, world.snow > 0.5, newYear)) earn(id);
+  for (const l of world.sights) spot(landmarkStamp(area.id, l.name), visible(l, l.name.includes('Tower') ? 15 : 16.4), dt);
+  const m = world.moments?.current;
+  if (m) spot(momentStamp(m.kind), visible(m.where, 16.6), dt);
+}
+
+const MOMENT_NOTES: Record<MomentKind, (name?: string) => string> = {
+  busker: (n) => `A busker is drawing a crowd${n ? ` near ${n}` : ''}.`,
+  wedding: (n) => `Wedding photos${n ? ` outside ${n}` : ''}: the guests are gathering.`,
+  'rooftop-cat': () => 'Somewhere up on a rooftop, a cat is watching the town.',
+  kites: () => 'Kites are up in the park.',
+};
+
+function tickMoments(now: number): void {
+  const allowed = interactive() && journal.on('moments');
+  const kind = world.momentTick(now / 1000, { hour: shownHour(), weekday: shownDay(), wet: moment().wet, allowed });
+  if (kind && notesOn) showToast(MOMENT_NOTES[kind](world.moments?.current?.name));
+  // The busker's guitar, when they're on screen.
+  const m = world.moments?.current;
+  sound.setBusker(m?.kind === 'busker' && visible(m.where, 15.5) ? Math.min(1, (map.getZoom() - 15.5) / 2) : 0);
+}
 
 /* ---------- an app you can install, that opens instantly and works offline ---------- */
 

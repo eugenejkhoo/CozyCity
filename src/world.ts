@@ -25,6 +25,8 @@ import { launchSites, viewingPlaces } from './life/viewing.ts';
 import { settleSnow } from './life/snow.ts';
 import { PetLife, type PetView, type ShownPet } from './life/pets.ts';
 import type { Stray } from './culture/strays.ts';
+import { Moments, type MomentKind } from './life/moments.ts';
+import { SIGHTS } from './culture/stamps.ts';
 import { nightUniforms } from './scene/buildings.ts';
 import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
@@ -145,6 +147,12 @@ export class World {
   snow = -1;
   /** Strays and your pets in this neighbourhood. */
   pets: PetLife | null = null;
+  /** Rare little moments. */
+  moments: Moments | null = null;
+  /** Landmarks and sights here (for the stamp book). */
+  sights: { name: string; lng: number; lat: number }[] = [];
+  /** The trees' look this visit (for season stamps). */
+  trees = 'green';
   private petViews: PetView[] = [];
   /** Last counts, for the sound. */
   view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
@@ -242,6 +250,9 @@ export class World {
     this.layer.setTheme(theme);
     this.layer.setProps(props);
     const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
+    this.moments = new Moments(this.graph, { ...centre, radius: area.radius, id: area.id }, data, this.places, landmarks, outdoors, wet, toyHeight, seeded(29 + area.id.length), performance.now() / 1000);
+    this.sights = [...landmarks.filter((l) => l.name).map((l) => ({ name: l.name!, lng: l.lng, lat: l.lat })), ...SIGHTS.filter((x) => x.area === area.id)];
+    this.trees = treeLook(city.theme, date);
     this.pets = new PetLife(this.graph, { ...centre, radius: area.radius }, data, this.places, landmarks, outdoors, wet, FOLK_KERB, seeded(11 + area.id.length), performance.now() / 1000);
     this.layer.setLandmarks(landmarks, bridgesFrom(data, theme));
     // Miniature-model buildings: each footprint gets the facade, colours and shopfronts that suit it.
@@ -436,6 +447,11 @@ export class World {
     return this.pets?.maybeVisit(now, candidates) ?? null;
   }
 
+  /** Maybe begin a rare moment (returns its kind if one began). */
+  momentTick(now: number, ctx: { hour: number; weekday: number; wet: number; allowed: boolean }): MomentKind | null {
+    return this.moments?.maybeStart(now, ctx) ?? null;
+  }
+
   /** Your pets to show napping around this neighbourhood. */
   showPets(pets: ShownPet[]): void {
     this.pets?.show(pets);
@@ -608,11 +624,17 @@ export class World {
       }
     }
 
-    // Strays wander on real time (even in a time-lapse).
+    // Strays and moments run on real time (even in a time-lapse).
     this.pets?.step(dt);
-    this.petViews = this.pets?.views() ?? [];
+    this.moments?.step(dt);
+    this.petViews = [...(this.pets?.views() ?? []), ...(this.moments?.pets() ?? [])];
+    for (const p of this.moments?.folk() ?? []) if (seen(p)) folk.push({ ...p, lateral: 0, dog: null, balloon: null, bench: false });
+    const petals = this.moments?.petals();
+    this.layer.fireworks.petals(dt, petals ? this.layer.localOf(petals.lng, petals.lat) : null);
     this.layer.update({
       pets: this.petViews.filter(seen),
+      momentProps: this.moments?.props() ?? [],
+      kites: this.moments?.kites() ?? [],
       cars,
       scooters,
       parked: this.parked.filter(seen),

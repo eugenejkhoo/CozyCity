@@ -94,6 +94,35 @@ const CASES = [
       return { adopted: id, fails };
     },
   },
+  // A rare moment: a busker draws a crowd; seeing it earns a stamp, and the stamp book shows it.
+  {
+    name: 'busker-and-stamps',
+    hash: 'singapore/chinatown?t=15&d=6&w=clear',
+    min: { people: 100 },
+    async extra(page) {
+      const r = await page.evaluate(() => {
+        const w = window.__cozy.world;
+        if (!w.moments.start('busker')) return null;
+        for (let i = 0; i < 900; i++) w.moments.step(0.1);
+        const m = w.moments.current;
+        window.__cozy.map.jumpTo({ center: [m.where.lng, m.where.lat], zoom: 19.5, pitch: 45 });
+        return { crowd: w.moments.folk().length };
+      });
+      if (!r) return { fails: ['no busker spot in Chinatown'] };
+      // Seen for a couple of seconds: stamped.
+      await page.waitForFunction(() => !!window.__cozy.journal.data.stamps['moment:busker'], null, { timeout: 15_000 }).catch(() => undefined);
+      await page.click('#journal-open');
+      await page.click('[data-tab="stamps"]');
+      await page.waitForTimeout(400);
+      const s = await page.evaluate(() => ({ stamped: !!window.__cozy.journal.data.stamps['moment:busker'], place: !!window.__cozy.journal.data.stamps['place:chinatown'], shown: document.querySelectorAll('#journal .stamp.earned').length }));
+      const fails = [];
+      if (r.crowd < 6) fails.push(`only ${r.crowd} people at the busker`);
+      if (!s.stamped) fails.push('seeing the busker did not earn its stamp');
+      if (!s.place) fails.push('visiting Chinatown did not earn its stamp');
+      if (s.shown < 2) fails.push(`the stamp book shows ${s.shown} stamps`);
+      return { crowd: r.crowd, stamps: s.shown, fails };
+    },
+  },
   // A link to New Year's Eve in Sydney: fireworks over the harbour and a crowd by the water.
   {
     name: 'sydney-new-year-fireworks',

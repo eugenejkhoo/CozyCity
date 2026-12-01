@@ -19,6 +19,7 @@ import { STRIPE } from '../culture/crossings.ts';
 import { Fireworks } from './fireworks.ts';
 import { PetRenderer } from './pets.ts';
 import type { PetView } from '../life/pets.ts';
+import type { KiteView, MomentProp } from '../life/moments.ts';
 import { buildBuildings, nightUniforms, setLitShares, type BuildingSpec, type BuiltMeshes } from './buildings.ts';
 import {
   acUnit,
@@ -48,6 +49,10 @@ import {
   umbrella,
   vending,
   waterTower,
+  bouquet,
+  guitar,
+  kite,
+  tipHat,
 } from './models.ts';
 
 export interface Placed {
@@ -109,6 +114,9 @@ export interface Frame {
   folkScale: number;
   /** Strays and your pets. */
   pets?: PetView[];
+  /** Rare moments: what people hold or set down, and kites. */
+  momentProps?: MomentProp[];
+  kites?: KiteView[];
 }
 
 const MAX = { cars: 400, scooters: 150, parked: 600, folk: 1300, birds: 240, boats: 40, lamps: 1600, glows: 120, carriages: 80, dogs: 300, balloons: 250 };
@@ -147,6 +155,9 @@ export class SceneLayer implements CustomLayerInterface {
   /** New Year's Eve fireworks and confetti. */
   readonly fireworks = new Fireworks();
   private petRenderer: PetRenderer | null = null;
+  private momentMeshes: Record<MomentProp['model'], THREE.InstancedMesh> | null = null;
+  private kiteMesh: THREE.InstancedMesh | null = null;
+  private kiteStrings: THREE.LineSegments | null = null;
   private metre = 1;
   private base = new THREE.Matrix4();
   private hemi = new THREE.HemisphereLight('#ffffff', '#f2d9cc', 2.2);
@@ -205,6 +216,13 @@ export class SceneLayer implements CustomLayerInterface {
     this.scene.add(this.fireworks.group);
     this.petRenderer = new PetRenderer(this.glow);
     this.scene.add(this.petRenderer.group);
+    const propMat = toon(this.glow, '#ffffff', true);
+    this.momentMeshes = { guitar: instanced(guitar(), propMat, 8, false), hat: instanced(tipHat(), propMat, 8, false), bouquet: instanced(bouquet(), propMat, 8, false) };
+    this.kiteMesh = instanced(kite(), toon(this.glow, '#ffffff', true), 8);
+    this.kiteStrings = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 6), 3).setUsage(THREE.DynamicDrawUsage)), new THREE.LineBasicMaterial({ color: '#f4f0ff', transparent: true, opacity: 0.85 }));
+    this.kiteStrings.frustumCulled = false;
+    for (const mesh of Object.values(this.momentMeshes)) this.scene.add(mesh);
+    this.scene.add(this.kiteMesh, this.kiteStrings);
 
     const paint = toon();
     const glass = toon(undefined, '#e9f4ff', false, true);
@@ -271,6 +289,11 @@ export class SceneLayer implements CustomLayerInterface {
       sites.map((s) => this.local(s.lng, s.lat)),
       this.local(square.lng, square.lat),
     );
+  }
+
+  /** A map position in local metres. */
+  localOf(lng: number, lat: number): { x: number; z: number } {
+    return this.local(lng, lat);
   }
 
   /** Local metres back to a map position. */
@@ -679,6 +702,34 @@ export class SceneLayer implements CustomLayerInterface {
     }
     this.finish(m.crowdGlows, glowN);
     this.petRenderer?.update(f.pets ?? [], f.folkScale * 1.55, (lng, lat) => this.local(lng, lat));
+
+    // Rare moments: a guitar, a hat for coins, a bouquet (at the townsfolk's scale), and kites on strings.
+    if (this.momentMeshes) {
+      const counts = { guitar: 0, hat: 0, bouquet: 0 };
+      for (const p of f.momentProps ?? []) {
+        const mesh = this.momentMeshes[p.model];
+        const i = counts[p.model]++;
+        if (i >= 8) continue;
+        const k = f.folkScale;
+        this.put(mesh, i, { ...p, lateral: 0 }, k, { y: p.y * k, dx: p.dx * k, dz: p.dz * k });
+      }
+      for (const [model, n] of Object.entries(counts)) this.finish(this.momentMeshes[model as MomentProp['model']], Math.min(8, n));
+    }
+    if (this.kiteMesh && this.kiteStrings) {
+      const kites = (f.kites ?? []).slice(0, 8);
+      const pos = this.kiteStrings.geometry.attributes.position as THREE.BufferAttribute;
+      kites.forEach((kt, i) => {
+        // Facing back towards whoever's flying it, tipped a little, swaying.
+        this.put(this.kiteMesh!, i, { lng: kt.lng, lat: kt.lat, heading: kt.heading + Math.PI, colour: kt.colour, alpha: kt.alpha }, 2.6, { y: kt.y, roll: Math.sin(kt.phase * 1.7) * 0.25 });
+        const a = this.local(kt.hand.lng, kt.hand.lat);
+        const b = this.local(kt.lng, kt.lat);
+        pos.setXYZ(i * 2, a.x, 1.1 * f.folkScale, a.z);
+        pos.setXYZ(i * 2 + 1, b.x, kt.y - 1.8, b.z);
+      });
+      this.finish(this.kiteMesh, kites.length);
+      this.kiteStrings.geometry.setDrawRange(0, kites.length * 2);
+      pos.needsUpdate = true;
+    }
   }
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {

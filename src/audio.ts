@@ -31,6 +31,8 @@ export class Soundscape {
   private view: ViewMix = QUIET;
   private accents: Accent[] = [];
   running = false;
+  /** A busker's guitar, as loud as it is close on screen (0 … 1). */
+  private busker = 0;
 
   /** Must be called from a click or key press. */
   async start(): Promise<void> {
@@ -62,6 +64,7 @@ export class Soundscape {
     this.buildPeople();
     this.buildNature();
     this.buildMusic();
+    this.buildBusker();
     this.running = true;
     this.apply();
   }
@@ -87,6 +90,34 @@ export class Soundscape {
     this.view = view;
     this.accents = accents;
     this.apply();
+  }
+
+  setBusker(level: number): void {
+    this.busker = Math.max(0, Math.min(1, level));
+  }
+
+  /** A gentle fingerpicked guitar: C, Am, F, G, one note at a time, plucked. */
+  private buildBusker(): void {
+    const ac = this.ac!;
+    const out = this.filter('lowpass', 2600);
+    out.connect(this.ch.people);
+    const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+    const chords = [
+      [48, 55, 60, 64, 67, 64],
+      [45, 52, 57, 60, 64, 60],
+      [41, 48, 53, 57, 60, 57],
+      [43, 50, 55, 59, 62, 59],
+    ];
+    let step = 0;
+    this.every(300, 330, () => {
+      if (this.busker < 0.02) return;
+      const chord = chords[Math.floor(step / 12) % chords.length];
+      const note = chord[step % chord.length];
+      step++;
+      const at = ac.currentTime + 0.02;
+      this.tone(out, 'triangle', hz(note), hz(note) * 0.998, at, 1.4, 0.07 * this.busker);
+      this.tone(out, 'sine', hz(note) * 2, hz(note) * 2, at, 0.5, 0.015 * this.busker);
+    });
   }
 
   /** A firework: a soft low thump and sometimes a crackle. `near` 0 … 1, `pan` -1 … 1, `delay` in seconds. */

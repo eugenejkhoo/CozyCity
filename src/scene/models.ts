@@ -321,3 +321,53 @@ export const lamp = {
   },
   bulb: () => at(new THREE.SphereGeometry(0.26, 10, 8), 0, 4.45, 0),
 };
+
+/* ---------- rare moments ---------- */
+
+/** A little guitar, held across the body (neck along z). Faces +x. */
+export function guitar(): THREE.BufferGeometry {
+  return merge([
+    paint(at(new THREE.SphereGeometry(0.2, 10, 8).scale(0.45, 1, 1), 0, 0, 0.12), '#e0a463'),
+    paint(at(new THREE.SphereGeometry(0.15, 10, 8).scale(0.45, 1, 1), 0, 0.02, -0.12), '#e0a463'),
+    paint(at(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 10).rotateZ(Math.PI / 2), 0.08, 0.02, 0.02), '#5a3a2c'),
+    paint(at(new THREE.BoxGeometry(0.05, 0.05, 0.5), 0, 0.05, -0.45), '#8a5a3c'),
+    paint(at(new THREE.BoxGeometry(0.07, 0.07, 0.1), 0, 0.05, -0.72), '#5a3a2c'),
+  ]);
+}
+
+/** A hat set down on the ground, brim up, for coins. */
+export function tipHat(): THREE.BufferGeometry {
+  return merge([
+    paint(at(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 14), 0, 0.12, 0), '#4a4656'),
+    paint(at(new THREE.CylinderGeometry(0.15, 0.13, 0.12, 14), 0, 0.06, 0), '#4a4656'),
+    paint(at(new THREE.SphereGeometry(0.03, 5, 4), 0.06, 0.15, 0.04), '#f2c14e'),
+    paint(at(new THREE.SphereGeometry(0.03, 5, 4), -0.04, 0.15, -0.05), '#f2c14e'),
+  ]);
+}
+
+/** A bouquet: a few blooms on green stems. */
+export function bouquet(): THREE.BufferGeometry {
+  const blooms = [
+    [0, 0.2, 0, '#ffb3c7'],
+    [0.07, 0.17, 0.07, '#ffffff'],
+    [-0.07, 0.17, 0.05, '#ffd88a'],
+    [0.05, 0.18, -0.07, '#ff8fab'],
+    [-0.05, 0.19, -0.06, '#ffffff'],
+  ] as const;
+  return merge([paint(at(new THREE.CylinderGeometry(0.03, 0.05, 0.22, 6), 0, 0.05, 0), '#7db37a'), ...blooms.map(([x, y, z, c]) => paint(at(new THREE.SphereGeometry(0.07, 7, 6), x, y, z), c))]);
+}
+
+/** A diamond kite with a ribboned tail, flat in the y–z plane, facing +x. */
+export function kite(): THREE.BufferGeometry {
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.7, 0, 0, 0, 0.45, 0, -0.9, 0, 0, 0.7, 0, 0, -0.9, 0, 0, 0, -0.45], 3));
+  shape.computeVertexNormals();
+  shape.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(12).fill(0), 2));
+  const back = shape.clone();
+  back.setIndex(null);
+  const pos = back.attributes.position.array as Float32Array;
+  for (let i = 0; i < pos.length; i += 9) [pos[i + 3], pos[i + 4], pos[i + 5], pos[i + 6], pos[i + 7], pos[i + 8]] = [pos[i + 6], pos[i + 7], pos[i + 8], pos[i + 3], pos[i + 4], pos[i + 5]];
+  back.computeVertexNormals();
+  const tail = [0, 1, 2].map((i) => paint(at(new THREE.SphereGeometry(0.08, 5, 4).scale(1, 0.6, 1.6), 0, -1.2 - i * 0.4, (i % 2 ? 1 : -1) * 0.08), '#ffffff'));
+  return merge([paint(shape, '#ffffff'), paint(back, '#ffffff'), ...tail]);
+}

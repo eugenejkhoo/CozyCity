@@ -89,6 +89,7 @@ body.focus #follow { transform: translate(-50%, -8px); }
   transition: opacity 0.6s, transform 0.6s;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast { z-index: 30; }
 body.following #toast { top: calc(max(16px, env(safe-area-inset-top, 0px)) + 60px); }
 body.focus #toast { display: none; }
 #map.pickable canvas { cursor: pointer; }
@@ -293,6 +294,18 @@ body.night .pet { background: rgba(255, 255, 255, 0.06); }
 .decor.lantern { right: 18%; top: 6px; width: 28px; }
 .plus { margin-top: 14px; }
 .plus h3 { font-size: 14px; margin-bottom: 8px; }
+
+.stamp-section { margin-top: 16px; }
+.stamp-section h3 { font-size: 16px; display: flex; gap: 10px; align-items: baseline; }
+.stamp-section .count { font-size: 13px; color: var(--mute); font-weight: 700; }
+.stamp-section h4 { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mute); }
+.stamps { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.stamp { margin: 0; text-align: center; }
+.stamp svg { width: 64px; height: 64px; filter: drop-shadow(0 2px 3px rgba(80, 50, 110, 0.18)); }
+.stamp.earned svg rect { stroke: #fff; stroke-width: 2.5; stroke-dasharray: 2.2 1.6; }
+.stamp.missing { opacity: 0.55; }
+.stamp figcaption { font-size: 12px; font-weight: 700; line-height: 1.25; margin-top: 2px; }
+.stamp figcaption small { display: block; font-weight: 500; color: var(--mute); }
 
 @media (max-width: 640px) {
   #dock { left: 16px; right: 16px; justify-content: space-between; }

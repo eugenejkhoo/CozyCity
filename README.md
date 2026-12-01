@@ -113,6 +113,16 @@ notifications. Focus mode hides it all.
 - **Your shelter** (**Journal → Shelter**) shows everyone you've adopted.
   Your pets then turn up around the neighbourhoods, cats napping on
   windowsills and dogs on doorsteps; switch any of them to "staying in".
+- **Rare little moments.** Keep a neighbourhood open and now and then
+  something happens: a busker draws a crowd on a square (with a quiet guitar
+  when they're on screen), a couple has wedding photos outside a temple,
+  kites go up in the park, a cat sits up on a rooftop. One at a time, minutes
+  apart, each for a few minutes; townsfolk walk over to watch, then wander
+  off.
+- **Stamp book** (**Journal → Stamps**): a stamp for each neighbourhood you
+  visit, each landmark you spot up close, each festival and season you see
+  (on its real date, or a date chosen in a link), and each rare moment you
+  catch.
 - **Cozy City Plus** (cosmetic only): a bigger shelter, collars, rarer
   patterns among the strays, and shelter decorations. There are no payments
   yet; a link with `?plus` switches the extras on in your browser to try them

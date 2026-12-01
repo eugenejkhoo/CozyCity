@@ -12,6 +12,8 @@ const COLOURS = ['#ff8fab', '#ffd166', '#8fe3c8', '#9ad0ff', '#c9a7ff', '#ffffff
 const GOLD = new THREE.Color('#ffcf7a');
 const CONFETTI = ['#ff6f91', '#ffd23f', '#5fd3a1', '#5fa8ff', '#b48cff', '#ffffff', '#ff9f5a'].map((c) => new THREE.Color(c));
 
+const PETALS = ['#ffc2d1', '#ffffff', '#ffd6e0', '#fff0c2'].map((c) => new THREE.Color(c));
+
 type Burst = 'peony' | 'ring' | 'willow';
 
 interface Shell {
@@ -181,6 +183,17 @@ export class Fireworks {
     });
     this.sparks.step(dt, 0, now);
     this.confetti.step(dt, 0.8, now);
+  }
+
+  /** Petals drifting down over a spot (a wedding), for this frame. */
+  petals(dt: number, at: Site | null): void {
+    if (!at) return;
+    for (let k = Math.floor(dt * 28 + Math.random()); k > 0; k--) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * 7;
+      const c = PETALS[Math.floor(Math.random() * PETALS.length)];
+      this.confetti.spawn(at.x + Math.cos(a) * r, 7 + Math.random() * 4, at.z + Math.sin(a) * r, 0, -0.6, 0, c, 9, 0.6, 0.08);
+    }
   }
 
   private launch(): void {

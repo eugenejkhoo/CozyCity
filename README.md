@@ -128,6 +128,11 @@ notifications. Focus mode hides it all.
   you're in: a planter of flowers, a young tree, a café table, a tree in
   fairy lights. They're there every time you come back. Stopping early is
   fine; nothing is lost and nothing is said.
+- **Postcards.** The camera on the place card (or **P**) frames the view
+  as a postcard: the neighbourhood's stamp, a postmark, and a caption of the
+  place and moment ("Chinatown, Singapore · 6:36 pm, Saturday · Clear, 27°",
+  plus any festival or rare moment in view). Save it, or share it where your
+  device can.
 - **Rare little moments.** Keep a neighbourhood open and now and then
   something happens: a busker draws a crowd on a square (with a quiet guitar
   when they're on screen), a couple has wedding photos outside a temple,

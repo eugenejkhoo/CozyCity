@@ -10,7 +10,7 @@ import { shortDate } from './journal.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const GLYPHS: Record<Glyph, string> = {
+export const GLYPHS: Record<Glyph, string> = {
   pin: '<path d="M20 31s-8-7.5-8-13.5a8 8 0 0 1 16 0C28 23.5 20 31 20 31z" fill="#fff"/><circle cx="20" cy="17.5" r="3" fill="var(--g)"/>',
   temple: '<path d="M8 17h24l-4-5H12z" fill="#fff"/><rect x="12" y="17" width="16" height="9" fill="#fff" opacity=".85"/><path d="M6 27h28l-3-3H9z" fill="#fff"/><rect x="18" y="20" width="4" height="6" fill="var(--g)"/>',
   tower: '<rect x="18" y="12" width="4" height="18" fill="#fff"/><circle cx="20" cy="15" r="4" fill="#fff"/><circle cx="20" cy="24" r="3" fill="#fff"/><path d="M20 5v6" stroke="#fff" stroke-width="2"/>',
@@ -56,4 +56,10 @@ export function stampBook(stamps: Record<string, string>): string {
       return `<section class="stamp-section"><h3>${title} <span class="count">${n} of ${defs.length}</span></h3><p class="note">${hint}</p>
         ${groups.map(([city, ds]) => `${city ? `<h4>${cityName(city)}</h4>` : ''}<div class="stamps">${ds.map((d) => stamp(d, stamps[d.id])).join('')}</div>`).join('')}</section>`;
     }).join('')}`;
+}
+
+/** A standalone stamp image (for postcards): perforated, coloured, with its glyph. */
+export function stampImage(glyph: Glyph, colour: string, size = 160): string {
+  const g = GLYPHS[glyph].replaceAll('var(--g)', colour);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="${size}" height="${size}"><rect x="2" y="2" width="36" height="36" rx="3" fill="${colour}" stroke="#fff" stroke-width="2.5" stroke-dasharray="2.2 1.6"/>${g}</svg>`;
 }

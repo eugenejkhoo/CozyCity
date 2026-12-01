@@ -157,6 +157,24 @@ const CASES = [
       return { grown: r.planters, fails };
     },
   },
+  // A postcard of the view: framed, with its caption, ready to save or share.
+  {
+    name: 'postcard',
+    hash: 'new-york/west-village?t=16&d=6&w=clear',
+    min: { people: 50 },
+    async extra(page) {
+      await page.click('#postcard-open');
+      await page.waitForFunction(() => !document.getElementById('postcard').hidden && document.getElementById('postcard-img').naturalWidth > 0, null, { timeout: 20_000 }).catch(() => undefined);
+      const r = await page.evaluate(() => {
+        const img = document.getElementById('postcard-img');
+        return { open: !document.getElementById('postcard').hidden, w: img.naturalWidth, h: img.naturalHeight, save: document.getElementById('postcard-save').getAttribute('download') };
+      });
+      const fails = [];
+      if (!r.open || r.w < 800) fails.push(`no postcard (${r.w}×${r.h})`);
+      if (!r.save?.includes('west-village')) fails.push('the postcard cannot be saved');
+      return { postcard: `${r.w}x${r.h}`, fails };
+    },
+  },
   // A link to New Year's Eve in Sydney: fireworks over the harbour and a crowd by the water.
   {
     name: 'sydney-new-year-fireworks',

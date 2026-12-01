@@ -19,6 +19,9 @@ import { stampBook } from './ui/stamps.ts';
 import { diary, makeRoutine, residentName, stopAt, type ResidentSpec } from './life/resident.ts';
 import { residentCard, residentView, growView, ring } from './ui/journal.ts';
 import { GROWTH, GROWTH_NAMES, nextGrowth } from './life/growth.ts';
+import { makePostcard } from './ui/postcard.ts';
+import { stampImage } from './ui/stamps.ts';
+import { CITY_COLOUR } from './culture/stamps.ts';
 import { catalogue, landmarkStamp, momentStamp, placeStamp, seasonalStamps } from './culture/stamps.ts';
 import { showAt } from './culture/fireworks.ts';
 import type { MomentKind } from './life/moments.ts';
@@ -1119,6 +1122,60 @@ if (journal.data.sessions.active && Date.now() - journal.data.sessions.active.st
 setInterval(tickSession, 1000);
 sessionRing.addEventListener('click', () => openJournal('grow'));
 if ('__cozy' in window) Object.assign((window as unknown as { __cozy: object }).__cozy, { finishSession: () => journal.data.sessions.active && ((journal.data.sessions.active.start -= journal.data.sessions.active.minutes * 60_000), tickSession()) });
+
+/* ---------- postcards ---------- */
+
+const postcardBox = $('postcard');
+let postcardBlob: Blob | null = null;
+let postcardUrl = '';
+const FULL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+async function takePostcard(): Promise<void> {
+  if (loading) return;
+  const w = currentWeather();
+  const d = localNow();
+  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const extra = [`${w.text}${w.temperature === null ? '' : `, ${Math.round(w.temperature)}°`}`];
+  const fest = world.festivals.filter((f) => f.id !== 'lanterns').map((f) => f.name);
+  if (fest.length) extra.push(fest[0]);
+  const m = world.moments?.current;
+  if (m && visible(m.where, 15)) extra.push(STAMP_NAMES.get(momentStamp(m.kind)) ?? '');
+  postcardBlob = await makePostcard(map, $<HTMLCanvasElement>('sim'), {
+    place: area.name,
+    city: city.name,
+    when: `${clockText(shownHour())}, ${FULL_DAYS[shownDay()]}`,
+    extra: extra.filter(Boolean),
+    stamp: stampImage('pin', CITY_COLOUR[city.theme]),
+    colour: CITY_COLOUR[city.theme],
+    date: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`,
+  });
+  if (postcardUrl) URL.revokeObjectURL(postcardUrl);
+  postcardUrl = URL.createObjectURL(postcardBlob);
+  $<HTMLImageElement>('postcard-img').src = postcardUrl;
+  const save = $<HTMLAnchorElement>('postcard-save');
+  save.href = postcardUrl;
+  save.download = `cozy-city-${area.id}.jpg`;
+  const file = new File([postcardBlob], `cozy-city-${area.id}.jpg`, { type: 'image/jpeg' });
+  $('postcard-share').hidden = !(navigator.canShare?.({ files: [file] }) ?? false);
+  postcardBox.hidden = false;
+}
+$('postcard-open').addEventListener('click', () => void takePostcard());
+$('postcard-close').addEventListener('click', () => (postcardBox.hidden = true));
+postcardBox.addEventListener('click', (e) => e.target === postcardBox && (postcardBox.hidden = true));
+$('postcard-share').addEventListener('click', async () => {
+  if (!postcardBlob) return;
+  const file = new File([postcardBlob], `cozy-city-${area.id}.jpg`, { type: 'image/jpeg' });
+  try {
+    await navigator.share({ files: [file], title: `${area.name}, ${city.name}`, text: `A postcard from ${area.name}, ${city.name} (Cozy City)` });
+  } catch {
+    /* cancelled */
+  }
+});
+addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).matches('input, textarea')) return;
+  if ((e.key === 'p' || e.key === 'P') && !e.metaKey && !e.ctrlKey) void takePostcard();
+  if (e.key === 'Escape' && !postcardBox.hidden) postcardBox.hidden = true;
+});
 
 /* ---------- stamps and rare moments ---------- */
 

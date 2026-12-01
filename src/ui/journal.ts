@@ -121,7 +121,7 @@ export function settings(j: Journal): string {
 /** The journal: tabs and the open tab's contents. */
 export function journalView(tab: string, body: string, tabs: [string, string][]): string {
   return `
-    <div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" class="tab" aria-selected="${id === tab}" data-tab="${id}">${label}</button>`).join('')}
+    <div class="tabs"><div class="tablist" role="tablist">${tabs.map(([id, label]) => `<button role="tab" class="tab" aria-selected="${id === tab}" data-tab="${id}">${label}</button>`).join('')}</div>
       <button class="close" data-journal-close aria-label="Close">×</button></div>
     <div class="tab-body">${body}</div>`;
 }

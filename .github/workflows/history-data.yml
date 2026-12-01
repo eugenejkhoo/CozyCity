@@ -19,6 +19,15 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/history/nyc.mjs history-out
+      # Also in the log (gzip, base64), for places that can read logs but not artifact storage.
+      - name: Print the data
+        run: |
+          for f in history-out/*.json; do
+            echo "BEGIN $(basename "$f")"
+            gzip -9c "$f" | base64 -w0
+            echo
+            echo "END $(basename "$f")"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: history-data

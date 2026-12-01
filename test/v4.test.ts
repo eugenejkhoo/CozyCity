@@ -255,26 +255,25 @@ describe('notes', () => {
 
 describe('New Year fireworks', () => {
   it('Sydney has a 9 pm show and the midnight show, running past midnight', () => {
-    expect(showsOn('sydney', 'circular-quay', 11, 31).map((s) => s.start)).toEqual([21, MIDNIGHT]);
-    expect(showAt('sydney', 'circular-quay', { month: 11, day: 31 }, 21.05)?.show.kind).toBe('fireworks');
-    expect(showAt('sydney', 'circular-quay', { month: 11, day: 31 }, 22)).toBeNull();
+    expect(showsOn('sydney', 'newtown', 11, 31).map((s) => s.start)).toEqual([21, MIDNIGHT]);
+    expect(showAt('sydney', 'newtown', { month: 11, day: 31 }, 21.05)?.show.kind).toBe('fireworks');
+    expect(showAt('sydney', 'newtown', { month: 11, day: 31 }, 22)).toBeNull();
     // Five past midnight on New Year's Day: still going.
-    const late = showAt('sydney', 'circular-quay', { month: 0, day: 1 }, 0.08);
+    const late = showAt('sydney', 'newtown', { month: 0, day: 1 }, 0.08);
     expect(late?.show.start).toBe(MIDNIGHT);
     expect(late!.t).toBeGreaterThan(0);
-    expect(showAt('sydney', 'circular-quay', { month: 0, day: 1 }, 1)).toBeNull();
-    expect(nextShow('sydney', 'circular-quay', { month: 11, day: 31 }, 22)).toBe(MIDNIGHT);
+    expect(showAt('sydney', 'newtown', { month: 0, day: 1 }, 1)).toBeNull();
+    expect(nextShow('sydney', 'newtown', { month: 11, day: 31 }, 22)).toBe(MIDNIGHT);
   });
 
-  it('confetti in Times Square; bells, not fireworks, in Tokyo and Shanghai; nothing on other nights', () => {
-    expect(showsOn('newyork', 'times-square', 11, 31)[0].kind).toBe('confetti');
-    expect(showsOn('newyork', 'dumbo', 11, 31)[0].kind).toBe('fireworks');
+  it('fireworks in New York; bells, not fireworks, in Tokyo and Shanghai; nothing on other nights', () => {
+    expect(showsOn('newyork', 'west-village', 11, 31)[0].kind).toBe('fireworks');
     expect(showsOn('tokyo', 'asakusa', 11, 31)).toEqual([]);
-    expect(showsOn('shanghai', 'the-bund', 11, 31)).toEqual([]);
+    expect(showsOn('shanghai', 'french-concession', 11, 31)).toEqual([]);
     expect(newYearNotes('tokyo', 'asakusa').map((n) => n.id)).toContain('joya');
-    expect(showsOn('sydney', 'circular-quay', 6, 4)).toEqual([]);
-    expect(showNight('sydney', 'circular-quay', { month: 0, day: 1 })).toBe(true);
-    expect(showNight('sydney', 'circular-quay', { month: 0, day: 2 })).toBe(false);
+    expect(showsOn('sydney', 'newtown', 6, 4)).toEqual([]);
+    expect(showNight('sydney', 'newtown', { month: 0, day: 1 })).toBe(true);
+    expect(showNight('sydney', 'newtown', { month: 0, day: 2 })).toBe(false);
   });
 
   it('crowds gather through the evening and go home after', () => {

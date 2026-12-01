@@ -23,17 +23,9 @@ import { chooseFacade, seedOf } from './culture/facades.ts';
 import { showAt, showNight, showsOn, viewingCrowd } from './culture/fireworks.ts';
 import { launchSites, viewingPlaces } from './life/viewing.ts';
 import { settleSnow } from './life/snow.ts';
-import { growthProps, growthSpots } from './life/growth.ts';
-import { dateBuildings, eraKey, eraOf, OPENED, propThere, standing, VINTAGE_CARS, type Era, type HistoryFile } from './history/timeline.ts';
-import type { BuildingSpec } from './scene/buildings.ts';
-import type { BridgeSpec, LandmarkSpec } from './culture/landmarks.ts';
-import type { Prop } from './culture/props.ts';
-import { PetLife, type PetView, type ShownPet } from './life/pets.ts';
-import type { Stray } from './culture/strays.ts';
+import { PetLife, type PetView } from './life/pets.ts';
+import { straysFor } from './culture/strays.ts';
 import { Moments, type MomentKind } from './life/moments.ts';
-import { SIGHTS } from './culture/stamps.ts';
-import { matchPlace, stopAt, type ResidentSpec } from './life/resident.ts';
-import { patternOf } from './culture/strays.ts';
 import { nightUniforms } from './scene/buildings.ts';
 import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
@@ -104,23 +96,6 @@ function template(): Promise<string> {
   return tileTemplate;
 }
 
-/** Metres from a point to the nearest part of a line. */
-function toLine(p: { lng: number; lat: number }, pts: { lng: number; lat: number }[]): number {
-  const k = 111_320 * Math.cos((p.lat * Math.PI) / 180);
-  let best = Infinity;
-  for (let i = 1; i < pts.length; i++) {
-    const ax = (pts[i - 1].lng - p.lng) * k;
-    const ay = (pts[i - 1].lat - p.lat) * 110_540;
-    const bx = (pts[i].lng - p.lng) * k;
-    const by = (pts[i].lat - p.lat) * 110_540;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / Math.max(1e-9, dx * dx + dy * dy)));
-    best = Math.min(best, Math.hypot(ax + dx * t, ay + dy * t));
-  }
-  return best;
-}
-
 export class World {
   readonly layer = new SceneLayer();
   /** Building footprints (kept for debugging from the console). */
@@ -169,33 +144,10 @@ export class World {
   private sites: { lng: number; lat: number }[] = [];
   private bangs: { lng: number; lat: number; size: number }[] = [];
   snow = -1;
-  /** Strays and your pets in this neighbourhood. */
+  /** The neighbourhood's cats and dogs. */
   pets: PetLife | null = null;
   /** Rare little moments. */
   moments: Moments | null = null;
-  /** Landmarks and sights here (for the stamp book). */
-  sights: { name: string; lng: number; lat: number }[] = [];
-  /** The trees' look this visit (for season stamps). */
-  trees = 'green';
-  /** Your adopted resident (when they live here and are out and about), and their pet. */
-  residentPerson: Person | null = null;
-  private residentSpec: ResidentSpec | null = null;
-  private residentPet: ShownPet | null = null;
-  private residentKey = '';
-  private residentInside = '';
-  private residentLast: { lng: number; lat: number } | null = null;
-  private lastMoment: Moment | null = null;
-  /** The neighbourhood's own props, spots for what focus sessions grow, and how many have grown here. */
-  private baseProps: Prop[] = [];
-  private growSpots: { lng: number; lat: number }[] = [];
-  private grown = 0;
-  /** "Watch it grow": the buildings as built (for re-dating), landmarks and bridges, the year shown (null: today). */
-  private buildingSpecs: BuildingSpec[] = [];
-  private allLandmarks: LandmarkSpec[] = [];
-  private allBridges: BridgeSpec[] = [];
-  private births: Float32Array | null = null;
-  historyYear: number | null = null;
-  private historyKey = '';
   private petViews: PetView[] = [];
   /** Last counts, for the sound. */
   view: ViewMix = { traffic: 0, people: 0, nature: 0, water: 0, beach: 0, nightlife: 0, hawker: 0, trains: 0, boats: 0 };
@@ -291,32 +243,23 @@ export class World {
     this.layer.setOrigin(area.lng, area.lat);
     this.layer.setShowSites(this.sites, centre);
     this.layer.setTheme(theme);
-    this.baseProps = props;
-    this.growSpots = growthSpots(this.graph, { ...centre, radius: area.radius }, (lng, lat) => outdoors(lng, lat) && !wet(lng, lat));
-    this.grown = 0;
     this.layer.setProps(props);
     const { landmarks, hidden } = landmarksFor(area, data, this.graph, fp);
     this.moments = new Moments(this.graph, { ...centre, radius: area.radius, id: area.id }, data, this.places, landmarks, outdoors, wet, toyHeight, seeded(29 + area.id.length), performance.now() / 1000);
-    this.sights = [...landmarks.filter((l) => l.name).map((l) => ({ name: l.name!, lng: l.lng, lat: l.lat })), ...SIGHTS.filter((x) => x.area === area.id)];
-    this.trees = treeLook(city.theme, date);
-    this.pets = new PetLife(this.graph, { ...centre, radius: area.radius }, data, this.places, landmarks, outdoors, wet, FOLK_KERB, seeded(11 + area.id.length), performance.now() / 1000);
-    this.allLandmarks = landmarks;
-    this.allBridges = bridgesFrom(data, theme);
-    this.layer.setLandmarks(landmarks, this.allBridges);
-    this.births = null;
-    this.historyYear = null;
-    this.historyKey = '';
-    nightUniforms.uYear.value = 100_000;
+    const day = date.toISOString().slice(0, 10);
+    this.pets = new PetLife(this.graph, { ...centre, radius: area.radius }, data, this.places, landmarks, outdoors, wet, FOLK_KERB, seeded(11 + area.id.length), performance.now() / 1000, straysFor(city.theme, area.id), day);
+    this.layer.setLandmarks(landmarks, bridgesFrom(data, theme));
     // Miniature-model buildings: each footprint gets the facade, colours and shopfronts that suit it.
-    this.buildingSpecs = data.buildings.flatMap((b, i) => {
+    this.layer.setBuildings(
+      data.buildings.flatMap((b, i) => {
         if (hidden.has(i)) return [];
         // Sheds and kiosks would only add clutter.
         const footprint = ringArea(b.ring);
         if (footprint < 25) return [];
         const height = toyHeight(b.height, footprint);
         return [{ ring: b.ring, height, base: Math.min(height - 1, Math.min(b.base, 90) * 0.8), choice: chooseFacade(b, this.uses[i], theme, area, b.colour), seed: seedOf(b), index: i }];
-      });
-    this.layer.setBuildings(this.buildingSpecs);
+      }),
+    );
     showArea(this.map, area);
     this.fresh = true;
     this.sinceRetarget = Infinity;
@@ -387,9 +330,7 @@ export class World {
     if (this.crowd) {
       const walkKm = this.graph.length('person') / 1000;
       this.crowd.hour = m.hour;
-      // In a playback, as many people as there are buildings standing (a few even in 1800).
-      const built = Math.max(0.06, this.builtShare);
-      this.crowd.setTargets(this.act, PER_WEIGHT * built, Math.round(MAX_PEOPLE * built), Math.round(walkKm * 4 * streetLife(m) * built));
+      this.crowd.setTargets(this.act, PER_WEIGHT, MAX_PEOPLE, Math.round(walkKm * 4 * streetLife(m)));
     }
     const beach = this.places.map((p, i) => (p.category === 'beach' ? this.act[i] : 0)).reduce((a, b) => Math.max(a, b), 0);
     this.beachOut = m.wet > 0.2 || dark > 0.6 ? 0 : beach;
@@ -404,7 +345,7 @@ export class World {
       cum.push((cum.at(-1) ?? 0) + e.len * (1 + 2 * this.field.at(mid.lng, mid.lat)));
     });
     this.carEdges = { ids, cum };
-    this.wantCars = Math.round(Math.min(MAX_CARS, Math.round((this.graph.length('car') / 1000) * 4 * (0.12 + 0.88 * traffic(m)))) * Math.max(0.05, this.builtShare));
+    this.wantCars = Math.min(MAX_CARS, Math.round((this.graph.length('car') / 1000) * 4 * (0.12 + 0.88 * traffic(m))));
 
     // Car parks fill with whatever is busy nearby (zoo by day, bars by night).
     this.parked = parkedCars(this.lots, (i) => 0.06 + this.field.raw(this.lots[i].lng, this.lots[i].lat) / 25, this.carColours);
@@ -496,164 +437,16 @@ export class World {
     };
   }
 
-  /* ---------- strays and your pets ---------- */
+  /* ---------- cats, dogs and rare moments ---------- */
 
-  /** Let a stray turn up if it's time (from these candidates); returns it if one did. */
-  strayTick(now: number, candidates: Stray[]): Stray | null {
-    return this.pets?.maybeVisit(now, candidates) ?? null;
-  }
-
-  /* ---------- your resident ---------- */
-
-  /** Who your resident is (and the pet who walks with them); null for none. */
-  setResident(spec: ResidentSpec | null, pet: ShownPet | null): void {
-    const changed = JSON.stringify(spec) !== JSON.stringify(this.residentSpec);
-    this.residentSpec = spec;
-    this.residentPet = pet;
-    if (changed) {
-      if (this.residentPerson && this.crowd?.people.includes(this.residentPerson) && !spec) this.residentPerson.resident = false;
-      if (!spec || spec.area !== this.area?.id) this.residentPerson = null;
-      this.residentInside = '';
-      if (this.lastMoment) this.syncResident(this.lastMoment);
-    }
-  }
-
-  /** Make this townsperson your resident (they carry on with what they're doing, then follow their routine). */
-  adoptResident(p: Person, spec: ResidentSpec): void {
-    if (!this.crowd || !this.lastMoment) return;
-    if (this.residentPerson && this.residentPerson !== p) this.residentPerson.resident = false;
-    this.crowd.makeResident(p);
-    this.residentPerson = p;
-    this.residentSpec = spec;
-    const s = stopAt(spec, this.lastMoment.hour, this.lastMoment.weekday);
-    this.residentKey = `${s.kind}:${s.at}`;
-  }
-
-  /** Keep them to their routine: out to the next place, home in the evening, inside at work. */
-  private syncResident(m: Moment): void {
-    const spec = this.residentSpec;
-    if (!spec || !this.crowd || spec.area !== this.area?.id) return;
-    const stop = stopAt(spec, m.hour, m.weekday);
-    const key = `${stop.kind}:${stop.at}`;
-    const here = this.residentPerson && this.crowd.people.includes(this.residentPerson) ? this.residentPerson : null;
-    if (!here && this.residentPerson) {
-      // They went inside (home, or work): they come out again for the next stop.
-      this.residentInside = this.residentKey;
-      this.residentPerson = null;
-    }
-    const goal = matchPlace(this.places, stop);
-    if (!here) {
-      if (goal < 0 || this.residentInside === key) return;
-      this.residentPerson = this.crowd.addResident({ colour: spec.colour, kid: spec.kid, from: this.residentLast ?? spec.home, goal });
-      this.residentKey = key;
-      return;
-    }
-    if (this.residentKey !== key) {
-      this.residentKey = key;
-      this.crowd.moveResident(here, goal, spec.home);
-    }
-  }
-
-  /** Your resident's pet, trotting along behind them (or sitting at their feet). */
-  private residentPetView(folkScale: number): PetView[] {
-    const p = this.residentPerson;
-    const pet = this.residentPet;
-    if (!p || !pet || !this.crowd || p.alpha <= 0.05) return [];
-    const v = this.crowd.view(p);
-    const walking = v.pose === 'walk';
-    const back = walking ? 1.5 * folkScale : 0;
-    const side = (walking ? 0.6 : 1.1) * folkScale + (v.lateral ?? 0);
-    const at = offset(v.lng, v.lat, -Math.cos(v.heading) * back - Math.sin(v.heading) * side, -Math.sin(v.heading) * back + Math.cos(v.heading) * side);
-    return [{ id: pet.id, kind: pet.kind, pattern: patternOf(pet.pattern), ...at, heading: v.heading, pose: walking ? 'walk' : 'sit', y: 0, alpha: p.alpha, phase: v.phase, stray: false, collar: pet.collar ?? null }];
-  }
-
-  /* ---------- focus sessions grow the town ---------- */
-
-  /** Show what `count` finished focus sessions have grown here (with a sparkle on the newest, if `celebrate`). */
-  setGrowth(count: number, celebrate = false): void {
-    if (count === this.grown || !this.area) return;
-    this.grown = count;
-    if (this.historyYear === null) this.layer.setProps([...this.baseProps, ...growthProps(this.growSpots, count, this.area.id)]);
-    const spot = this.growSpots[count - 1];
-    if (celebrate && spot) this.layer.fireworks.sparkle(this.layer.localOf(spot.lng, spot.lat));
-  }
-
-  /* ---------- "Watch it grow" ---------- */
-
-  /** Date every building (real years from the records where they match, estimates elsewhere). Returns the share matched. */
-  setHistory(file: HistoryFile | null): { matched: number; estimated: number } {
-    if (!this.data) return { matched: 0, estimated: 0 };
-    const dated = dateBuildings(this.data.buildings, file);
-    const shown = this.buildingSpecs.map((s) => s.index);
-    const brick = ['#d9a08a', '#c98f7a', '#e0b199', '#cf9a85', '#e6bfa6'];
-    for (const s of this.buildingSpecs) {
-      s.birth = dated.births[s.index];
-      // Built before the glass and steel era: brick lofts and warehouses, whatever their height.
-      if (s.birth < 1940 && (s.choice.facade === 'glass' || s.choice.facade === 'concrete'))
-        s.choice = { ...s.choice, facade: 'brick', colour: brick[Math.floor(s.seed * brick.length) % brick.length], roof: '#b8b2bd' };
-    }
-    this.births = Float32Array.from(shown.map((i) => dated.births[i]));
-    this.layer.setBuildings(this.buildingSpecs);
-    const est = shown.filter((i) => dated.estimated[i]).length;
-    return { matched: shown.length ? 1 - est / shown.length : 0, estimated: est };
-  }
-
-  /** Show the neighbourhood as it was in a year (null: today, as it is now). */
-  setYear(year: number | null): void {
-    this.historyYear = year;
-    nightUniforms.uYear.value = year ?? 100_000;
-    // Props, landmarks and bridges change by the decade (and back to today's at the end).
-    const key = year === null ? 'today' : String(eraKey(year));
-    if (key === this.historyKey || !this.area) return;
-    this.historyKey = key;
-    if (year === null) {
-      this.layer.setProps([...this.baseProps, ...growthProps(this.growSpots, this.grown, this.area.id)]);
-      this.layer.setLandmarks(this.allLandmarks, this.allBridges);
-      return;
-    }
-    this.layer.setProps(this.baseProps.filter((p) => propThere(p.model, year, !!p.lights)));
-    const opened = (name?: string) => !name || OPENED[name] === undefined || year >= OPENED[name];
-    // Bridges from the map are named by the sight nearest their middle.
-    const bridgeName = (b: BridgeSpec) => {
-      let best: string | undefined;
-      let bd = 150;
-      for (const sgt of SIGHTS) {
-        const d = toLine(sgt, b.pts);
-        if (d < bd) {
-          bd = d;
-          best = sgt.name;
-        }
-      }
-      return best;
-    };
-    this.layer.setLandmarks(
-      this.allLandmarks.filter((l) => opened(l.name)),
-      this.allBridges.filter((b) => opened(bridgeName(b))),
-    );
-  }
-
-  /** Share of buildings standing now (1 outside a playback). */
-  get builtShare(): number {
-    return this.historyYear === null || !this.births ? 1 : standing(this.births, this.historyYear);
-  }
-
-  get era(): Era {
-    return this.historyYear === null ? 'modern' : eraOf(this.historyYear);
-  }
-
-  /** Where the newest addition is (to glide over and see it). */
-  growthSpot(i: number): { lng: number; lat: number } | null {
-    return this.growSpots[i] ?? null;
+  /** Let one of the neighbourhood's cats or dogs wander by if it's time; returns its id if one did. */
+  petTick(now: number): string | null {
+    return this.pets?.maybeVisit(now)?.id ?? null;
   }
 
   /** Maybe begin a rare moment (returns its kind if one began). */
-  momentTick(now: number, ctx: { hour: number; weekday: number; wet: number; allowed: boolean }): MomentKind | null {
+  momentTick(now: number, ctx: { hour: number; weekday: number; wet: number }): MomentKind | null {
     return this.moments?.maybeStart(now, ctx) ?? null;
-  }
-
-  /** Your pets to show napping around this neighbourhood. */
-  showPets(pets: ShownPet[]): void {
-    this.pets?.show(pets);
   }
 
   /** The pet drawn nearest a point on screen (within `radius` px), if any. */
@@ -723,8 +516,6 @@ export class World {
       this.sinceRetarget = 0;
       this.lastMomentKey = key;
       this.retarget(m, env.dark, env.date);
-      this.lastMoment = m;
-      this.syncResident(m);
       if (this.fresh) {
         // Arriving: places are already busy, and traffic is already on the roads.
         this.fresh = false;
@@ -797,18 +588,15 @@ export class World {
           return { lng: p.lng, lat: p.lat, heading, lateral: lateral * side, colour: ag.colour, alpha: ag.alpha };
         })
         .filter(seen);
-    const era = this.era;
-    // Early cars come in dark, sober colours.
-    const cars = era === 'vintage' ? road(this.cars, 1.6).map((c, i) => ({ ...c, colour: VINTAGE_CARS[i % VINTAGE_CARS.length] })) : road(this.cars, 1.6);
-    const scooters = era === 'modern' ? road(this.scooters, 2.6) : [];
+    const cars = road(this.cars, 1.6);
+    const scooters = road(this.scooters, 2.6);
     const folk = [];
     for (const p of this.crowd.people) {
       const v = this.crowd.view(p);
-      if (p === this.residentPerson) this.residentLast = { lng: v.lng, lat: v.lat };
       if (!seen(v)) continue;
       const place = p.goal >= 0 ? this.places[p.goal] : null;
       // Beachgoers sit on towels and hawker diners on stools: no bench needed.
-      folk.push({ ...v, bench: !(place && (place.category === 'beach' || place.category === 'foodcourt' || place.category === 'cafe')), mark: p === this.residentPerson });
+      folk.push({ ...v, bench: !(place && (place.category === 'beach' || place.category === 'foodcourt' || place.category === 'cafe')) });
     }
     const birds = (this.birds?.birds ?? [])
       .filter(seen)
@@ -832,7 +620,7 @@ export class World {
     // Strays and moments run on real time (even in a time-lapse).
     this.pets?.step(dt);
     this.moments?.step(dt);
-    this.petViews = [...(this.pets?.views() ?? []), ...(this.moments?.pets() ?? []), ...this.residentPetView(folkScale)];
+    this.petViews = [...(this.pets?.views() ?? []), ...(this.moments?.pets() ?? [])];
     for (const p of this.moments?.folk() ?? []) if (seen(p)) folk.push({ ...p, lateral: 0, dog: null, balloon: null, bench: false });
     const petals = this.moments?.petals();
     this.layer.fireworks.petals(dt, petals ? this.layer.localOf(petals.lng, petals.lat) : null);
@@ -842,8 +630,7 @@ export class World {
       kites: this.moments?.kites() ?? [],
       cars,
       scooters,
-      parked: era === 'carriage' ? [] : this.parked.filter(seen),
-      era,
+      parked: this.parked.filter(seen),
       folk,
       birds,
       boats,

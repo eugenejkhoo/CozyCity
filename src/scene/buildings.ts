@@ -23,8 +23,6 @@ export interface BuildingSpec {
   seed: number;
   /** Index into the neighbourhood's buildings (for window shares). */
   index: number;
-  /** The year it went up ("Watch it grow"); always standing if left out. */
-  birth?: number;
 }
 
 type Style = Facade | 'shop';
@@ -202,14 +200,7 @@ function texture(style: Style): THREE.CanvasTexture {
 }
 
 /** Shared night uniforms for every building material. */
-export const nightUniforms = { uNight: { value: 0 }, uWinColour: { value: new THREE.Color('#ffd98a') }, uSnow: { value: 0 }, uYear: { value: 100_000 } };
-
-/** Buildings rise from their base over a second or so once their year comes (and aren't there before). */
-const RISE_VERTEX = `float grow = clamp((uYear - aBirth) / 1.2, 0.0, 1.0);
-grow = grow * grow * (3.0 - 2.0 * grow);
-transformed.y = aBase + (transformed.y - aBase) * grow;
-vGrow = grow;`;
-const RISE_DECL = 'attribute float aBirth;\nattribute float aBase;\nuniform float uYear;\nvarying float vGrow;';
+export const nightUniforms = { uNight: { value: 0 }, uWinColour: { value: new THREE.Color('#ffd98a') }, uSnow: { value: 0 } };
 
 /** A facade material: toon-shaded, tinted per building, with windows that light one by one at night. */
 function facadeMaterial(style: Style): THREE.MeshToonMaterial {
@@ -218,11 +209,10 @@ function facadeMaterial(style: Style): THREE.MeshToonMaterial {
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, nightUniforms, { uWin: { value: new THREE.Vector4(u0, v0, u1, v1) }, uMean: { value: means.get(style) ?? new THREE.Color(1, 1, 1) } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float aSeed;\nattribute float aLit;\nvarying float vSeed;\nvarying float vLit;\nvarying float vY;\n${RISE_DECL}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSeed = aSeed;\nvLit = aLit;\nvY = position.y;\n${RISE_VERTEX}`);
+      .replace('#include <common>', `#include <common>\nattribute float aSeed;\nattribute float aLit;\nvarying float vSeed;\nvarying float vLit;\nvarying float vY;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSeed = aSeed;\nvLit = aLit;\nvY = position.y;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform vec3 uWinColour;\nuniform vec4 uWin;\nuniform vec3 uMean;\nvarying float vSeed;\nvarying float vLit;\nvarying float vY;\nvarying float vGrow;')
-      .replace('#include <clipping_planes_fragment>', 'if (vGrow < 0.002) discard;\n#include <clipping_planes_fragment>')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform vec3 uWinColour;\nuniform vec4 uWin;\nuniform vec3 uMean;\nvarying float vSeed;\nvarying float vLit;\nvarying float vY;')
       .replace(
         '#include <map_fragment>',
         `#ifdef USE_MAP
@@ -263,11 +253,10 @@ function roofMaterial(): THREE.MeshToonMaterial {
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, nightUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vRoof;\n${RISE_DECL}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRoof = position.xz;\n${RISE_VERTEX}`);
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRoof;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoof = position.xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying vec2 vRoof;\nvarying float vGrow;')
-      .replace('#include <clipping_planes_fragment>', 'if (vGrow < 0.002) discard;\n#include <clipping_planes_fragment>')
+      .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying vec2 vRoof;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -289,11 +278,6 @@ class Builder {
   seed: number[] = [];
   owner: number[] = [];
   idx: number[] = [];
-  births: number[] = [];
-  bases: number[] = [];
-  /** The building being added: the year it went up, and its base. */
-  birth = -100_000;
-  base = 0;
 
   vertex(x: number, y: number, z: number, n: [number, number, number], u: number, v: number, c: THREE.Color, seed: number, owner: number): number {
     this.pos.push(x, y, z);
@@ -302,8 +286,6 @@ class Builder {
     this.col.push(c.r, c.g, c.b);
     this.seed.push(seed);
     this.owner.push(owner);
-    this.births.push(this.birth);
-    this.bases.push(this.base);
     return this.pos.length / 3 - 1;
   }
 
@@ -314,8 +296,6 @@ class Builder {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     g.setAttribute('aSeed', new THREE.Float32BufferAttribute(this.seed, 1));
-    g.setAttribute('aBirth', new THREE.Float32BufferAttribute(this.births, 1));
-    g.setAttribute('aBase', new THREE.Float32BufferAttribute(this.bases, 1));
     const lit = new THREE.Float32BufferAttribute(new Float32Array(this.seed.length), 1);
     lit.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aLit', lit);
@@ -406,10 +386,6 @@ export function buildingGeometry(
     if (Math.abs(signedArea(pts)) < 1) continue;
     colour.set(s.choice.colour);
     const shop = s.choice.shopfront && s.base < 1 && s.height > SHOP_HEIGHT + 2;
-    for (const b of [get('shop'), get(s.choice.facade), roofs]) {
-      b.birth = s.birth ?? -100_000;
-      b.base = s.base;
-    }
     if (shop) {
       walls(get('shop'), pts, s.base, SHOP_HEIGHT, 0, 'shop', white, s.seed, s.index);
       walls(get(s.choice.facade), pts, SHOP_HEIGHT, s.height, 0, s.choice.facade, colour, s.seed, s.index);

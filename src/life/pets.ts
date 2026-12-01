@@ -1,10 +1,9 @@
 /**
- * Strays and your pets in a neighbourhood. Now and then (rarely) one of the
- * neighbourhood's strays turns up near its usual haunt (the temple, the
- * hawker centre, the bodega, the beach) and wanders the pavements among the
- * townsfolk for a few minutes, stopping to sit or nap, before wandering
- * off. Each stray turns up at most once a day; one you miss comes back
- * another day. Pets you've adopted nap on windowsills and doorsteps.
+ * The neighbourhood's cats and dogs. A couple of them nap on windowsills
+ * (cats) and doorsteps (dogs), different ones each day. Now and then another
+ * turns up near its usual haunt (the temple, the hawker centre, the bodega)
+ * and wanders the pavements among the townsfolk for a few minutes, stopping
+ * to sit or nap, before wandering off.
  */
 import type { AreaData } from '../area/data.ts';
 import type { LandmarkSpec } from '../culture/landmarks.ts';
@@ -31,16 +30,6 @@ export interface PetView {
   y: number;
   alpha: number;
   phase: number;
-  stray: boolean;
-  collar: string | null;
-}
-
-/** An adopted pet to show (just what's needed to draw them). */
-export interface ShownPet {
-  id: string;
-  kind: PetKind;
-  pattern: string;
-  collar?: string;
 }
 
 interface Walker {
@@ -59,8 +48,6 @@ interface Walker {
   phase: number;
   side: 1 | -1;
   leaving: boolean;
-  /** Adopted: trots off happily and fades. */
-  adopted: boolean;
 }
 
 /** A spot to nap in: on a windowsill (cats) or a doorstep (dogs), facing along the wall. */
@@ -74,10 +61,10 @@ interface Nook {
 /** How high a windowsill is: just above the shopfronts (toy metres). */
 export const SILL = 4.35;
 
-/** When strays turn up: the first a minute or few after you arrive, then every ten minutes or so. */
+/** When one wanders by: the first a minute or few after you arrive, then every ten minutes or so. */
 export const FIRST_STRAY = [70, 200];
 export const NEXT_STRAY = [480, 1000];
-/** How long a stray stays around (seconds). */
+/** How long it stays around (seconds). */
 export const STRAY_STAYS = [150, 280];
 
 export class PetLife {
@@ -86,7 +73,9 @@ export class PetLife {
   private main: Set<number>;
   private spots = new Map<Haunt, LngLat[]>();
   private nooks: { sills: Nook[]; steps: Nook[] };
-  private shown: { pet: ShownPet; nook: Nook; phase: number }[] = [];
+  private shown: { pet: Stray; nook: Nook; phase: number }[] = [];
+  /** The ones not napping, who may wander by. */
+  private wanderers: Stray[];
   private nextAt: number;
   private lateral = new Map<string, number>();
 
@@ -101,12 +90,19 @@ export class PetLife {
     private kerb: number,
     private rand: () => number,
     now: number,
+    animals: Stray[] = [],
+    day = '',
   ) {
     this.main = mainNetwork(g);
     this.index = new NodeIndex(g, undefined, walkable, (lng, lat, id) => this.main.has(id) && outdoors(lng, lat) && !wet(lng, lat));
     this.findSpots(data, places, landmarks);
     this.nooks = this.findNooks(data);
     this.nextAt = now + FIRST_STRAY[0] + rand() * (FIRST_STRAY[1] - FIRST_STRAY[0]);
+    // Two of them nap today (a different two each day); the rest may wander by.
+    const order = [...animals].sort((a, b) => hashOf(`${day}:${a.id}`) - hashOf(`${day}:${b.id}`));
+    const nappers = order.slice(0, Math.min(2, Math.max(0, animals.length - 1)));
+    this.wanderers = animals.filter((a) => !nappers.includes(a));
+    this.nap(nappers);
   }
 
   /* ---------- where strays like to be ---------- */
@@ -183,17 +179,18 @@ export class PetLife {
     return { sills, steps };
   }
 
-  /* ---------- strays ---------- */
+  /* ---------- wandering by ---------- */
 
-  /** Is it time for a stray to turn up? Returns which one (from those not adopted or met today), and brings it in. */
-  maybeVisit(now: number, candidates: Stray[]): Stray | null {
+  /** Is it time for one to wander by? Returns which one, and brings it in. */
+  maybeVisit(now: number): Stray | null {
+    const candidates = this.wanderers;
     if (this.walkers.some((w) => !w.leaving) || now < this.nextAt || !candidates.length) return null;
     this.nextAt = now + NEXT_STRAY[0] + this.rand() * (NEXT_STRAY[1] - NEXT_STRAY[0]);
     const s = candidates[Math.floor(this.rand() * candidates.length)];
     return this.bring(s) ? s : null;
   }
 
-  /** Bring a stray in now, near its haunt. */
+  /** Bring one in now, near its haunt. */
   bring(s: Stray): boolean {
     const spots = this.spots.get(s.haunt)?.length ? this.spots.get(s.haunt)! : this.spots.get('lane')!.length ? this.spots.get('lane')! : [this.centre];
     // Its usual corner: the same one each time.
@@ -214,37 +211,22 @@ export class PetLife {
       phase: this.rand() * 6,
       side: this.rand() < 0.5 ? 1 : -1,
       leaving: false,
-      adopted: false,
     };
     this.walkers.push(w);
     return true;
   }
 
-  /** The strays here now (ids). */
+  /** The ones wandering about now (ids). */
   get visiting(): string[] {
     return this.walkers.filter((w) => !w.leaving).map((w) => w.stray.id);
   }
 
-  /** They've been adopted: they trot off home (to your shelter). */
-  adopted(id: string): void {
-    for (const w of this.walkers) if (w.stray.id === id) {
-      w.adopted = true;
-      w.leaving = true;
-    }
+  /** The ones napping (cats on windowsills, dogs on doorsteps). */
+  get napping(): string[] {
+    return this.shown.map((s) => s.pet.id);
   }
 
-  /** Everyone heads off (the interactive layer was switched off). */
-  shoo(): void {
-    for (const w of this.walkers) w.leaving = true;
-  }
-
-  /* ---------- your pets ---------- */
-
-  /** Show some of your pets napping around (cats on windowsills, dogs on doorsteps). */
-  show(pets: ShownPet[]): void {
-    const key = pets.map((p) => `${p.id}:${p.collar ?? ''}:${p.pattern}`).join(',');
-    if (key === this.shownKey) return;
-    this.shownKey = key;
+  private nap(pets: Stray[]): void {
     const used = new Set<Nook>();
     this.shown = [];
     for (const pet of pets) {
@@ -255,7 +237,6 @@ export class PetLife {
       this.shown.push({ pet, nook, phase: hashOf(pet.id) * 6 });
     }
   }
-  private shownKey = '';
 
   /* ---------- every frame ---------- */
 
@@ -264,13 +245,13 @@ export class PetLife {
       w.phase += dt * 6;
       w.left -= dt;
       if (w.left <= 0) w.leaving = true;
-      w.alpha = w.leaving ? w.alpha - dt * (w.adopted ? 0.9 : 0.5) : Math.min(1, w.alpha + dt * 0.8);
+      w.alpha = w.leaving ? w.alpha - dt * 0.5 : Math.min(1, w.alpha + dt * 0.8);
       if (w.rest > 0) {
         w.rest -= dt;
         if (w.rest > 0 && !w.leaving) continue;
         this.pickNext(w);
       }
-      const speed = (w.stray.kind === 'cat' ? 0.9 : 1.1) * (w.adopted ? 2 : 1);
+      const speed = w.stray.kind === 'cat' ? 0.9 : 1.1;
       w.pos += speed * dt;
       if (w.pos >= w.len) {
         w.from = w.to;
@@ -335,7 +316,7 @@ export class PetLife {
     return v;
   }
 
-  views(shownCollar = (p: ShownPet) => p.collar ?? null): PetView[] {
+  views(): PetView[] {
     const out: PetView[] = [];
     for (const w of this.walkers) {
       const a = this.g.nodes[w.from];
@@ -358,8 +339,6 @@ export class PetLife {
         y: 0,
         alpha: Math.max(0, w.alpha),
         phase: w.phase,
-        stray: !w.adopted,
-        collar: null,
       });
     }
     for (const s of this.shown) {
@@ -374,8 +353,6 @@ export class PetLife {
         y: s.nook.y,
         alpha: 1,
         phase: s.phase,
-        stray: false,
-        collar: shownCollar(s.pet),
       });
     }
     return out;

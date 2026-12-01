@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Cozy City</title>
-    <meta name="description" content="Cozy little dioramas of real neighbourhoods in Singapore, Tokyo, Sydney, New York and Shanghai: townsfolk, traffic, festivals, real weather and time, and a soft generated soundscape." />
+    <meta name="description" content="A little window onto a real neighbourhood to keep you company while you work: tiny townsfolk going about their day in Singapore, Tokyo, Sydney, New York and Shanghai, with the real time and weather and soft generated music." />
     <meta name="theme-color" content="#f6efe8" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="icon" href="%BASE_URL%icon.svg" type="image/svg+xml" />
@@ -29,9 +29,7 @@
       <span id="clock">--:--</span>
       <span id="sky">Loading weather…</span>
       <span id="festival" hidden></span>
-      <button id="session-ring" class="ring-button" hidden aria-label="Focus session in progress"></button>
-      <button id="history-open" hidden aria-label="Watch it grow from 1800" title="Watch it grow"><svg viewBox="0 0 24 24"><path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 8 5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 5-8 8.5s8 4.5 8 8.5"/></svg></button>
-      <button id="postcard-open" aria-label="Make a postcard of this view" title="Postcard (P)"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="13" rx="3"/><circle cx="12" cy="13" r="3.6"/><path d="M8.5 6.5 10 4h4l1.5 2.5"/></svg></button>
+      <button id="timer-ring" hidden aria-label="Focus timer running"></button>
       <button id="lapse-stop" class="chip" hidden>Stop watching</button>
     </section>
 
@@ -40,7 +38,7 @@
       <button data-panel="weather" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="M7 17h10a4 4 0 0 0 .6-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 17z"/></svg><span>Weather</span></button>
       <button data-panel="time" aria-haspopup="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Time</span></button>
       <button data-panel="sound" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="M5 10v4h3l4 4V6L8 10H5z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg><span>Sound</span></button>
-      <button id="journal-open" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M5 4.5h9.5a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9.5"/><path d="M10.5 8.2c.6-.9 2.4-.9 2.4.6 0 1.3-2.4 2.4-2.4 2.4s-2.4-1.1-2.4-2.4c0-1.5 1.8-1.5 2.4-.6z"/></svg><span>Journal</span></button>
+      <button data-panel="timer" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 8 5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 5-8 8.5s8 4.5 8 8.5"/></svg><span>Timer</span></button>
       <button id="drift" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg><span>Drift</span></button>
       <button id="focus"><svg viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Focus</span></button>
       <button id="install" hidden title="Install Cozy City as an app"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg><span>Install</span></button>
@@ -49,24 +47,15 @@
     <div id="pop" class="glass ui" role="dialog" hidden></div>
     <div id="follow" class="glass ui" role="status" aria-live="polite" hidden>
       <span id="follow-dot" aria-hidden="true"></span><span id="follow-text"></span>
-      <button id="follow-adopt" class="chip" hidden>Adopt</button>
       <button id="follow-stop" class="chip">Stop</button>
     </div>
     <div id="toast" class="glass" role="status" aria-live="polite"></div>
-    <div id="history" class="glass ui" role="region" aria-label="Watch it grow" hidden>
-      <div class="history-top"><span id="history-year" class="history-year">1800</span><span id="history-caption" class="history-caption"></span></div>
-      <input type="range" id="history-scrub" min="1800" max="2026" step="1" value="1800" aria-label="Year">
-      <div class="history-row"><button id="history-play" class="chip small">Pause</button><button id="history-today" class="chip small">Today</button><span id="history-source" class="history-source"></span></div>
-    </div>
-    <div id="adopt" class="glass ui" role="dialog" aria-label="A stray" hidden></div>
-    <div id="postcard" role="dialog" aria-modal="true" aria-label="Postcard" hidden><div class="sheet glass"><img id="postcard-img" alt="A postcard of the view"><div class="row"><button class="chip primary" id="postcard-share">Share</button><a class="chip" id="postcard-save" download="cozy-city-postcard.jpg">Save</a><button class="chip" id="postcard-close">Close</button></div></div></div>
-    <div id="journal" role="dialog" aria-modal="true" aria-label="Journal" hidden><div class="sheet glass"></div></div>
     <button id="unfocus" class="glass" hidden>Show controls</button>
 
     <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <div class="card glass">
         <h1 id="welcome-title">Cozy City</h1>
-        <p>Little dioramas of real neighbourhoods. Leave one open while you work and let it hum along beside you.</p>
+        <p>A little window onto a real neighbourhood. Leave it open while you work and watch the town go about its day.</p>
         <div class="row">
           <button id="enter-sound" class="primary">Enter with sound</button>
           <button id="enter-quiet">Enter quietly</button>

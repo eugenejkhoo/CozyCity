@@ -51,10 +51,7 @@ import {
   waterTower,
   bouquet,
   guitar,
-  heart,
-  horseCart,
   kite,
-  planter,
   tipHat,
 } from './models.ts';
 
@@ -77,8 +74,6 @@ export interface FolkPlaced extends Placed {
   balloon?: string | null;
   /** Sitting on a bench (not on a towel or a hawker stool). */
   bench?: boolean;
-  /** Your resident: a little heart floats above them. */
-  mark?: boolean;
 }
 
 export interface BirdPlaced extends Placed {
@@ -117,10 +112,8 @@ export interface Frame {
   /** Toy scales (multipliers on real size) for this zoom. */
   carScale: number;
   folkScale: number;
-  /** Strays and your pets. */
+  /** The neighbourhood's cats and dogs. */
   pets?: PetView[];
-  /** What's on the roads ("Watch it grow"): horses and carriages before cars. */
-  era?: 'carriage' | 'vintage' | 'modern';
   /** Rare moments: what people hold or set down, and kites. */
   momentProps?: MomentProp[];
   kites?: KiteView[];
@@ -164,8 +157,6 @@ export class SceneLayer implements CustomLayerInterface {
   private petRenderer: PetRenderer | null = null;
   private momentMeshes: Record<MomentProp['model'], THREE.InstancedMesh> | null = null;
   private kiteMesh: THREE.InstancedMesh | null = null;
-  private heartMesh: THREE.InstancedMesh | null = null;
-  private carriageMeshes: { horse: THREE.InstancedMesh; body: THREE.InstancedMesh } | null = null;
   private kiteStrings: THREE.LineSegments | null = null;
   private metre = 1;
   private base = new THREE.Matrix4();
@@ -228,10 +219,6 @@ export class SceneLayer implements CustomLayerInterface {
     const propMat = toon(this.glow, '#ffffff', true);
     this.momentMeshes = { guitar: instanced(guitar(), propMat, 8, false), hat: instanced(tipHat(), propMat, 8, false), bouquet: instanced(bouquet(), propMat, 8, false) };
     this.kiteMesh = instanced(kite(), toon(this.glow, '#ffffff', true), 8);
-    this.heartMesh = instanced(heart(), toon(this.lanternGlow, '#ffffff', true), 2, false);
-    this.carriageMeshes = { horse: instanced(horseCart.horse(), toon(undefined, '#ffffff', true), MAX.cars, false), body: instanced(horseCart.body(), toon(undefined, '#ffffff', true), MAX.cars) };
-    this.scene.add(this.carriageMeshes.horse, this.carriageMeshes.body);
-    this.scene.add(this.heartMesh);
     this.kiteStrings = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 6), 3).setUsage(THREE.DynamicDrawUsage)), new THREE.LineBasicMaterial({ color: '#f4f0ff', transparent: true, opacity: 0.85 }));
     this.kiteStrings.frustumCulled = false;
     for (const mesh of Object.values(this.momentMeshes)) this.scene.add(mesh);
@@ -379,7 +366,6 @@ export class SceneLayer implements CustomLayerInterface {
     if (pick('string').length) add(pick('string'), new THREE.CylinderGeometry(0.05, 0.05, 1, 4).rotateZ(Math.PI / 2), toon());
     if (pick('acunit').length) add(pick('acunit'), acUnit(), toon(undefined, '#ffffff', true, true));
     if (pick('garden').length) add(pick('garden'), rooftopGarden(), toon(undefined, '#ffffff', true, true));
-    if (pick('planter').length) add(pick('planter'), planter(), toon(undefined, '#ffffff', true, true));
     if (pick('zebra').length) add(pick('zebra'), new THREE.PlaneGeometry(1, STRIPE.width).rotateX(-Math.PI / 2), toon(), false);
     this.screens = null;
     this.signPools = null;
@@ -569,27 +555,15 @@ export class SceneLayer implements CustomLayerInterface {
     this.landmarkGlow.value = 0.22 * night;
     for (const a of this.animals) a.mesh.rotation.y = a.heading + Math.sin(now / 2600 + a.phase) * 0.25;
 
-    // Before cars: horses and carriages.
-    if (this.carriageMeshes) {
-      const n = f.era === 'carriage' ? Math.min(f.cars.length, MAX.cars) : 0;
-      for (let i = 0; i < n; i++) {
-        const c = f.cars[i];
-        const trot = Math.abs(Math.sin(now / 180 + i)) * 0.06 * f.carScale;
-        this.put(this.carriageMeshes.horse, i, c, f.carScale, { y: trot });
-        this.put(this.carriageMeshes.body, i, c, f.carScale);
-      }
-      this.finish(this.carriageMeshes.horse, n);
-      this.finish(this.carriageMeshes.body, n);
-    }
     // Cars: moving ones first, then parked ones share the body and cabin meshes.
-    const all = f.era === 'carriage' ? [] : [...f.cars.slice(0, MAX.cars), ...f.parked.slice(0, MAX.parked)];
+    const all = [...f.cars.slice(0, MAX.cars), ...f.parked.slice(0, MAX.parked)];
     all.forEach((c, i) => {
       this.put(m.carBody, i, c, f.carScale);
       this.put(m.carCabin, i, c, f.carScale);
     });
     this.finish(m.carBody, all.length);
     this.finish(m.carCabin, all.length);
-    const moving = f.era === 'carriage' ? 0 : Math.min(f.cars.length, MAX.cars);
+    const moving = Math.min(f.cars.length, MAX.cars);
     for (let i = 0; i < moving; i++) {
       this.put(m.carLamps, i, f.cars[i], f.carScale);
       // The headlight pool reaches out in front of the car.
@@ -603,7 +577,6 @@ export class SceneLayer implements CustomLayerInterface {
     let umbrellas = 0;
     let dogs = 0;
     let balloons = 0;
-    let hearts = 0;
     const folkN = Math.min(f.folk.length, MAX.folk);
     for (let i = 0; i < folkN; i++) {
       const p = f.folk[i];
@@ -640,9 +613,6 @@ export class SceneLayer implements CustomLayerInterface {
       if (p.balloon && balloons < MAX.balloons) {
         this.put(m.balloons, balloons++, { ...placed, colour: p.balloon }, s, { y: y + Math.sin(now / 700 + i) * 0.08 * s, ls: 1 });
       }
-      if (p.mark && this.heartMesh && hearts < 2) {
-        this.put(this.heartMesh, hearts++, { ...placed, heading: now / 900 }, s * 0.9, { y: y + (2.55 + Math.sin(now / 500) * 0.08) * s, ls: 1 });
-      }
       if (p.dog && dogs < MAX.dogs) {
         // Trotting behind on the lead, or sitting beside them while they stop.
         const walking = p.pose === 'walk';
@@ -663,7 +633,6 @@ export class SceneLayer implements CustomLayerInterface {
     this.finish(m.benches, benches);
     this.finish(m.umbrellas, umbrellas);
     this.finish(m.dogs, dogs);
-    if (this.heartMesh) this.finish(this.heartMesh, hearts);
     this.finish(m.balloons, balloons);
 
     // Birds: bodies always, wings only while flying (flapping).

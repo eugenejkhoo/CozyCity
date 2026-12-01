@@ -241,11 +241,7 @@ export class Moments {
   /* ---------- when ---------- */
 
   /** Called every second or so: maybe begin a moment (returns its kind). */
-  maybeStart(now: number, ctx: { hour: number; weekday: number; wet: number; allowed: boolean }): MomentKind | null {
-    if (!ctx.allowed) {
-      if (this.active) this.end();
-      return null;
-    }
+  maybeStart(now: number, ctx: { hour: number; weekday: number; wet: number }): MomentKind | null {
     if (this.active || now < this.nextAt || now < this.nextCheck) return null;
     this.nextCheck = now + 60;
     const h = ctx.hour;
@@ -327,16 +323,11 @@ export class Moments {
     } else {
       if (!this.roofs.length) return false;
       const r = this.roofs[Math.floor(rand() * this.roofs.length)];
-      const cats = PATTERNS.filter((p) => p.kinds.includes('cat') && !p.rare);
+      const cats = PATTERNS.filter((p) => p.kinds.includes('cat'));
       a = { kind, where: r, t: 0, dur: DURATION['rooftop-cat'], actors, props: [], cat: { ...r, pattern: cats[Math.floor(rand() * cats.length)].id } };
     }
     this.active = a;
     return true;
-  }
-
-  /** Wind it up early (the interactive layer was switched off). */
-  end(): void {
-    if (this.active) this.active.dur = Math.min(this.active.dur, this.active.t + 4);
   }
 
   get current(): { kind: MomentKind; where: LngLat; name?: string } | null {
@@ -414,7 +405,7 @@ export class Moments {
     if (!a?.cat) return [];
     const fade = Math.min(1, a.t / 2, (a.dur - a.t) / 3);
     const cat = PATTERNS.find((p) => p.id === a.cat!.pattern)!;
-    return [{ id: 'moment-cat', kind: 'cat', pattern: cat, lng: a.cat.lng, lat: a.cat.lat, heading: a.cat.heading, pose: a.t % 60 < 40 ? 'sit' : 'nap', y: a.cat.y, alpha: Math.max(0, fade), phase: a.t, stray: true, collar: null }];
+    return [{ id: 'moment-cat', kind: 'cat', pattern: cat, lng: a.cat.lng, lat: a.cat.lat, heading: a.cat.heading, pose: a.t % 60 < 40 ? 'sit' : 'nap', y: a.cat.y, alpha: Math.max(0, fade), phase: a.t }];
   }
 
   /** Where petals are falling (the wedding), if anywhere. */

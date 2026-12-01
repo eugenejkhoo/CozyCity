@@ -1,8 +1,7 @@
 /**
- * New Year's Eve, city by city, as the cities really do it: fireworks over
- * Sydney Harbour at 9 pm and midnight, over the water in Singapore and New
- * York, confetti in Times Square, temple bells in Tokyo, and the Bund's
- * clock tower chiming in Shanghai (no fireworks in the centre).
+ * New Year's Eve, city by city, as the cities really do it: fireworks in
+ * Sydney at 9 pm and midnight, at midnight in Singapore and New York, temple
+ * bells in Tokyo, and no fireworks in central Shanghai.
  *
  * Hours are local; a show can run past midnight (end > 24).
  */
@@ -20,7 +19,7 @@ export interface Show {
 export const MIDNIGHT = 23 + 59.5 / 60;
 
 /** Shows that start on this local date (month 0 … 11). */
-export function showsOn(theme: ThemeId, areaId: string, month: number, day: number): Show[] {
+export function showsOn(theme: ThemeId, _areaId: string, month: number, day: number): Show[] {
   if (month !== 11 || day !== 31) return [];
   switch (theme) {
     case 'sydney':
@@ -31,7 +30,7 @@ export function showsOn(theme: ThemeId, areaId: string, month: number, day: numb
     case 'singapore':
       return [{ kind: 'fireworks', start: MIDNIGHT, end: 24 + 10 / 60 }];
     case 'newyork':
-      return areaId === 'times-square' ? [{ kind: 'confetti', start: MIDNIGHT, end: 24 + 15 / 60 }] : [{ kind: 'fireworks', start: MIDNIGHT, end: 24 + 10 / 60 }];
+      return [{ kind: 'fireworks', start: MIDNIGHT, end: 24 + 10 / 60 }];
     default:
       return [];
   }
@@ -68,11 +67,9 @@ export function viewingCrowd(theme: ThemeId, hour: number): number {
 }
 
 /** Notes for the night: what to say at which hour. */
-export function newYearNotes(theme: ThemeId, areaId: string): { at: number; id: string; text: string }[] {
+export function newYearNotes(theme: ThemeId, _areaId: string): { at: number; id: string; text: string }[] {
   const out: { at: number; id: string; text: string }[] = [];
   if (theme === 'tokyo') out.push({ at: 23.5, id: 'joya', text: 'Temple bells are ringing out the old year: 108 strokes, one at a time.' });
-  if (theme === 'newyork' && areaId === 'times-square') out.push({ at: 23 + 59 / 60, id: 'countdown', text: 'The ball is dropping: ten, nine, eight…' });
-  if (theme === 'shanghai' && areaId === 'the-bund') out.push({ at: 23 + 59.8 / 60, id: 'chime', text: 'The Customs House clock chimes midnight across the river.' });
   out.push({ at: 0.01, id: 'new-year', text: 'Happy New Year!' });
   return out;
 }

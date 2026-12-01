@@ -1,9 +1,8 @@
 /**
- * The strays of each neighbourhood, and how pets look: each stray belongs
- * to a place (a temple cat in Asakusa, a shop cat in Chinatown, a beach dog
- * at Bondi, a bodega cat in New York), with its own name, colour pattern
- * and a small trait. They're the same stray every time, so one you miss
- * today comes back another day.
+ * The cats and dogs of each neighbourhood, and how they look: each belongs
+ * to a place (a temple cat in Asakusa, a shop cat in Chinatown, a bodega cat
+ * in the West Village), with its own name, colour pattern and a small trait.
+ * They're the same animals every time you visit.
  */
 import type { ThemeId } from '../cities.ts';
 
@@ -21,8 +20,6 @@ export interface Pattern {
   patch: string;
   points: string;
   bib: string;
-  /** Rarer patterns are a supporter extra. */
-  rare?: boolean;
 }
 
 export const PATTERNS: Pattern[] = [
@@ -40,12 +37,11 @@ export const PATTERNS: Pattern[] = [
   { id: 'spotty', name: 'spotty', kinds: ['dog'], base: '#fbfaf7', patch: '#45414f', points: '#45414f', bib: '#ffffff' },
   { id: 'red', name: 'red with a cream bib', kinds: ['dog'], base: '#d9844a', patch: '#cf7840', points: '#c56f3a', bib: '#fbefdc' },
   { id: 'brindle', name: 'brindle', kinds: ['dog'], base: '#8a6a52', patch: '#5e4636', points: '#5e4636', bib: '#c9b19a' },
-  // Rarer patterns (supporter extra).
-  { id: 'blue-cream', name: 'blue-cream', kinds: ['cat'], base: '#a9abc4', patch: '#efcfae', points: '#9497b3', bib: '#e7e6f2', rare: true },
-  { id: 'lilac-point', name: 'lilac point', kinds: ['cat'], base: '#f6efef', patch: '#efe4e6', points: '#b6a3c4', bib: '#fbf7f7', rare: true },
-  { id: 'golden-calico', name: 'golden calico', kinds: ['cat'], base: '#fff4dc', patch: '#f3b64e', points: '#c88e3a', bib: '#ffffff', rare: true },
-  { id: 'silver-spotted', name: 'silver spotted', kinds: ['dog'], base: '#dfe3ea', patch: '#8f98a8', points: '#8f98a8', bib: '#f6f8fb', rare: true },
-  { id: 'apricot', name: 'apricot', kinds: ['dog'], base: '#f7c9a1', patch: '#f2b98c', points: '#e9a978', bib: '#fff1e3', rare: true },
+  { id: 'blue-cream', name: 'blue-cream', kinds: ['cat'], base: '#a9abc4', patch: '#efcfae', points: '#9497b3', bib: '#e7e6f2' },
+  { id: 'lilac-point', name: 'lilac point', kinds: ['cat'], base: '#f6efef', patch: '#efe4e6', points: '#b6a3c4', bib: '#fbf7f7' },
+  { id: 'golden-calico', name: 'golden calico', kinds: ['cat'], base: '#fff4dc', patch: '#f3b64e', points: '#c88e3a', bib: '#ffffff' },
+  { id: 'silver-spotted', name: 'silver spotted', kinds: ['dog'], base: '#dfe3ea', patch: '#8f98a8', points: '#8f98a8', bib: '#f6f8fb' },
+  { id: 'apricot', name: 'apricot', kinds: ['dog'], base: '#f7c9a1', patch: '#f2b98c', points: '#e9a978', bib: '#fff1e3' },
 ];
 
 export const patternOf = (id: string): Pattern => PATTERNS.find((p) => p.id === id) ?? PATTERNS[0];
@@ -61,8 +57,6 @@ export interface Stray {
   name: string;
   pattern: string;
   trait: string;
-  /** Only met with the supporter extras. */
-  rare?: boolean;
 }
 
 const NAMES: Record<ThemeId, string[]> = {
@@ -104,24 +98,13 @@ const TRAITS: Record<PetKind, string[]> = {
   ],
 };
 
-/** Who lives where: [kind, haunt, title] per neighbourhood. The last one with `rare` is met only with the supporter extras. */
-const ROSTER: Record<string, [PetKind, Haunt, string, boolean?][]> = {
-  chinatown: [['cat', 'shop', 'the shophouse cat'], ['cat', 'hawker', 'the hawker centre cat'], ['cat', 'temple', 'the temple cat'], ['cat', 'lane', 'the back-lane cat', true]],
-  'clarke-quay': [['cat', 'river', 'the riverside cat'], ['cat', 'shop', 'the shop cat'], ['dog', 'river', 'a riverbank dog', true]],
-  'little-india': [['cat', 'temple', 'the temple cat'], ['cat', 'hawker', 'the market cat'], ['cat', 'shop', 'the spice-shop cat', true]],
-  zoo: [['cat', 'park', 'the car-park cat'], ['cat', 'park', 'a garden cat', true]],
-  shibuya: [['dog', 'station', 'the dog who waits by the station'], ['cat', 'lane', 'the alley cat'], ['cat', 'shop', 'a record-shop cat', true]],
-  asakusa: [['cat', 'temple', 'the temple cat'], ['cat', 'shop', 'the Nakamise shop cat'], ['cat', 'river', 'the riverside cat'], ['cat', 'temple', 'a shrine cat', true]],
-  ueno: [['cat', 'park', 'a park cat'], ['cat', 'park', 'the pond cat'], ['dog', 'park', 'a park dog', true]],
-  'circular-quay': [['dog', 'river', 'the wharf dog'], ['cat', 'shop', 'the corner-shop cat'], ['cat', 'lane', 'a laneway cat', true]],
-  bondi: [['dog', 'beach', 'the beach dog'], ['dog', 'cafe', 'the café dog'], ['dog', 'beach', 'a surf dog', true]],
-  newtown: [['cat', 'cafe', 'the bookshop cat'], ['dog', 'park', 'a park dog'], ['cat', 'lane', 'a laneway cat', true]],
-  'west-village': [['cat', 'bodega', 'the bodega cat'], ['dog', 'park', 'a stoop dog'], ['cat', 'bodega', 'a deli cat', true]],
-  'times-square': [['cat', 'bodega', 'the bodega cat'], ['cat', 'shop', 'a theatre cat', true]],
-  dumbo: [['cat', 'bodega', 'the bodega cat'], ['dog', 'river', 'a waterfront dog'], ['cat', 'lane', 'a warehouse cat', true]],
-  'the-bund': [['dog', 'river', 'a riverside dog'], ['cat', 'lane', 'the lane cat'], ['cat', 'shop', 'a hotel cat', true]],
-  'yu-garden': [['cat', 'temple', 'the temple cat'], ['cat', 'shop', 'the teahouse cat'], ['cat', 'lane', 'a garden cat', true]],
-  'french-concession': [['cat', 'lane', 'the lane cat'], ['dog', 'park', 'a plane-tree dog'], ['cat', 'cafe', 'a café cat', true]],
+/** Who lives where: [kind, haunt, title] per neighbourhood. */
+const ROSTER: Record<string, [PetKind, Haunt, string][]> = {
+  chinatown: [['cat', 'shop', 'the shophouse cat'], ['cat', 'hawker', 'the hawker centre cat'], ['cat', 'temple', 'the temple cat'], ['cat', 'lane', 'the back-lane cat']],
+  asakusa: [['cat', 'temple', 'the temple cat'], ['cat', 'shop', 'the Nakamise shop cat'], ['cat', 'river', 'the riverside cat'], ['cat', 'temple', 'a shrine cat']],
+  newtown: [['cat', 'cafe', 'the bookshop cat'], ['dog', 'park', 'a park dog'], ['cat', 'lane', 'a laneway cat'], ['dog', 'cafe', 'the café dog']],
+  'west-village': [['cat', 'bodega', 'the bodega cat'], ['dog', 'park', 'a stoop dog'], ['cat', 'bodega', 'a deli cat'], ['dog', 'park', 'a dog-run regular']],
+  'french-concession': [['cat', 'lane', 'the lane cat'], ['dog', 'park', 'a plane-tree dog'], ['cat', 'cafe', 'a café cat'], ['cat', 'lane', 'a lilong cat']],
 };
 
 /** A small stable hash of a string, 0 … 1. */
@@ -138,13 +121,13 @@ const pick = <T>(xs: T[], s: string) => xs[Math.floor(hashOf(s) * xs.length) % x
 export function straysFor(city: ThemeId, area: string): Stray[] {
   const roster = ROSTER[area] ?? [];
   const used = new Set<string>();
-  return roster.map(([kind, haunt, title, rare], i) => {
+  return roster.map(([kind, haunt, title], i) => {
     const id = `${area}-${i}`;
     // Names are unique within a city's neighbourhood.
     let name = pick(NAMES[city], `${id}:name`);
     for (let k = 1; used.has(name); k++) name = pick(NAMES[city], `${id}:name:${k}`);
     used.add(name);
-    const patterns = PATTERNS.filter((p) => p.kinds.includes(kind) && !!p.rare === !!rare);
-    return { id, city, area, kind, haunt, title, name, pattern: pick(patterns, `${id}:pattern`).id, trait: pick(TRAITS[kind], `${id}:trait`), ...(rare ? { rare } : {}) };
+    const patterns = PATTERNS.filter((p) => p.kinds.includes(kind));
+    return { id, city, area, kind, haunt, title, name, pattern: pick(patterns, `${id}:pattern`).id, trait: pick(TRAITS[kind], `${id}:trait`) };
   });
 }

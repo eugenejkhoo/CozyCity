@@ -18,17 +18,17 @@ import { metres, RoadGraph, seeded } from '../src/sim.ts';
 const day = (s: string) => new Date(`${s}T12:00:00Z`);
 
 describe('cities', () => {
-  it('has three or more neighbourhoods in each of the five cities', () => {
+  it('has one neighbourhood in each of the five cities', () => {
     expect(CITIES.map((c) => c.id)).toEqual(['singapore', 'tokyo', 'sydney', 'new-york', 'shanghai']);
     for (const c of CITIES) {
-      expect(c.areas.length).toBeGreaterThanOrEqual(3);
+      expect(c.areas).toHaveLength(1);
       expect(THEMES[c.theme]).toBeDefined();
       for (const a of c.areas) expect(a.radius).toBeGreaterThanOrEqual(600);
     }
   });
   it('finds a neighbourhood by link, falling back sensibly', () => {
-    expect(findArea('tokyo', 'ueno').area.name).toBe('Ueno');
-    expect(findArea('tokyo', 'nowhere').area.id).toBe('shibuya');
+    expect(findArea('new-york', 'west-village').area.name).toBe('West Village');
+    expect(findArea('tokyo', 'nowhere').area.id).toBe('asakusa');
     expect(findArea('atlantis').city.id).toBe('singapore');
   });
 });
@@ -266,8 +266,8 @@ describe('landmarks, bridges, signs and arrival', () => {
     expect(bridgesFrom(d, THEMES.sydney)[0].style).toBe('arch');
   });
 
-  it('hangs neon signs on street-facing walls in Shibuya, outside the building', () => {
-    const shibuya = { ...findArea('tokyo', 'shibuya').area, lng: 103.85, lat: 1.29 };
+  it('hangs neon signs on street-facing walls in bright-lights neighbourhoods, outside the building', () => {
+    const shibuya: Area = { ...findArea('tokyo', 'asakusa').area, lng: 103.85, lat: 1.29, tags: ['bright-lights'] };
     const roads = [{ cls: 'primary', coords: [[103.847, 1.29], [103.853, 1.29]] as [number, number][] }];
     const g = RoadGraph.build(roads);
     const d = buildAreaData([], shibuya);

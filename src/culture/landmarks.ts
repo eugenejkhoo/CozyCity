@@ -27,7 +27,7 @@ export interface LandmarkSpec {
   replace?: boolean;
   /** Animals sway gently. */
   alive?: boolean;
-  /** Its name (for the stamp book). */
+  /** Its name (for captions and notes). */
   name?: string;
 }
 
@@ -49,32 +49,7 @@ export const PLACED: Record<string, LandmarkSpec[]> = {
     { kind: 'pagoda', lng: 139.79603, lat: 35.7141, size: 17, height: 44, replace: true, name: 'Sensō-ji Five-storey Pagoda' },
     { kind: 'gate', lng: 139.79637, lat: 35.71113, size: 16, height: 15, replace: true, name: 'Kaminarimon' },
   ],
-  ueno: [
-    { kind: 'pagoda', lng: 139.7718, lat: 35.71561, size: 9, height: 26, replace: true, name: "Kan'ei-ji Pagoda" },
-    // Bentendo, the octagonal hall on its island in Shinobazu pond.
-    { kind: 'pond-hall', lng: 139.77114, lat: 35.71213, size: 15, height: 13, replace: true, name: 'Bentendō on Shinobazu Pond' },
-  ],
-  // Bondi Icebergs' ocean pool at the south end of the beach (mapped as sea; 50 m, running north–south).
-  bondi: [{ kind: 'ocean-pool', lng: 151.27455, lat: -33.89507, size: 46, height: 1.6, heading: Math.PI / 2, name: 'Bondi Icebergs pool' }],
-  // The red steps above the TKTS booth in Duffy Square, rising uptown along the grid.
-  'times-square': [{ kind: 'red-steps', lng: -73.98493, lat: 40.75915, size: 20, height: 6.5, heading: 1.06, replace: true, name: 'The red steps, Duffy Square' }],
-  // Jane's Carousel in its glass box on the Brooklyn waterfront.
-  dumbo: [{ kind: 'carousel', lng: -73.99238, lat: 40.70443, size: 20, height: 10, replace: true, name: "Jane's Carousel" }],
   chinatown: [{ kind: 'temple', lng: 103.84425, lat: 1.28148, size: 44, height: 30, heading: Math.PI / 2, replace: true, name: 'Buddha Tooth Relic Temple' }],
-  'little-india': [{ kind: 'gopuram', lng: 103.85215, lat: 1.30775, size: 14, height: 22, replace: true, name: 'Sri Veeramakaliamman Temple' }],
-  'yu-garden': [
-    { kind: 'pavilion', lng: 121.49263, lat: 31.22718, size: 20, height: 16, replace: true, name: 'Huxinting Teahouse' },
-    // The zigzag bridge and a little lotus pond, south-east of the teahouse (the pond isn't in the map's
-    // water at this scale, and roads run close by to the north and west, so it's kept small).
-    { kind: 'zigzag-bridge', lng: 121.49275, lat: 31.22707, size: 26, height: 2.4, heading: -0.94, name: 'The Nine-turn Bridge' },
-  ],
-  // Across the river from the Bund: the Pudong skyline on the horizon.
-  'the-bund': [
-    { kind: 'pearl-tower', lng: 121.4998, lat: 31.2397, size: 30, height: 190, name: 'Oriental Pearl Tower' },
-    { kind: 'twist-tower', lng: 121.5055, lat: 31.2335, size: 55, height: 250, name: 'Shanghai Tower' },
-    { kind: 'tiered-tower', lng: 121.5013, lat: 31.2349, size: 40, height: 170, name: 'Jin Mao Tower' },
-    { kind: 'slim-tower', lng: 121.5031, lat: 31.2346, size: 45, height: 200, name: 'Shanghai World Financial Center' },
-  ],
 };
 
 const lengthOf = (pts: { lng: number; lat: number }[]) => {

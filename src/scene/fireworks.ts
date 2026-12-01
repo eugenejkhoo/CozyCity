@@ -185,15 +185,6 @@ export class Fireworks {
     this.confetti.step(dt, 0.8, now);
   }
 
-  /** A little burst of golden sparkles at a spot (something new has grown). */
-  sparkle(at: Site): void {
-    for (let i = 0; i < 46; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const v = 2 + Math.random() * 3;
-      this.sparks.spawn(at.x, 1.5 + Math.random(), at.z, Math.cos(a) * v, 3 + Math.random() * 4, Math.sin(a) * v, i % 3 ? GOLD : PETALS[1], 1.6 + Math.random(), 1.2, 3);
-    }
-  }
-
   /** Petals drifting down over a spot (a wedding), for this frame. */
   petals(dt: number, at: Site | null): void {
     if (!at) return;

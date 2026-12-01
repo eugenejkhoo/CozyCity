@@ -3,13 +3,12 @@
  * a curling tail, a round face) and a round dog (floppy ears). Each is made
  * of parts that take the pattern's colours: body, patches (a saddle and a
  * spot), points (ears and tail), bib (chest and muzzle), plus a face that
- * stays as painted and, for pets with a home, a collar. Strays look a little
- * dusty and have no collar. Models face +x, base at y = 0, ~1 m long at scale 1.
+ * stays as painted and, for dogs, a collar. Models face +x, base at y = 0,
+ * ~1 m long at scale 1.
  */
 import * as THREE from 'three';
 import type { PetKind } from '../culture/strays.ts';
 import type { PetView } from '../life/pets.ts';
-import { mix } from '../palette.ts';
 import { at, merge, paint, toon } from './models.ts';
 
 type Part = 'base' | 'patch' | 'points' | 'bib' | 'face' | 'collar';
@@ -100,8 +99,6 @@ function dogParts(): Record<Part, THREE.BufferGeometry> {
 }
 
 const MAX = 32;
-/** Strays are a little dusty. */
-const DUST = '#a39488';
 
 export class PetRenderer {
   readonly group = new THREE.Group();
@@ -159,7 +156,8 @@ export class PetRenderer {
         points: pat.points,
         bib: pat.bib,
         face: '#ffffff',
-        collar: p.stray ? null : p.collar ?? '#e8505b',
+        // Dogs here all belong to someone; the cats please themselves.
+        collar: p.kind === 'dog' ? '#e8505b' : null,
       };
       for (const part of PARTS) {
         const colour = colours[part];
@@ -168,7 +166,7 @@ export class PetRenderer {
         const i = counts[p.kind][part]++;
         if (i >= MAX) continue;
         mesh.setMatrixAt(i, this.m);
-        mesh.setColorAt(i, this.c.set(p.stray && part !== 'face' ? mix(colour, DUST, 0.18) : colour));
+        mesh.setColorAt(i, this.c.set(colour));
       }
     }
     for (const kind of ['cat', 'dog'] as PetKind[]) {

@@ -1,29 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { AreaData } from '../src/area/data.ts';
-import { CITIES } from '../src/cities.ts';
-import { catalogue, landmarkStamp, placeStamp, seasonalStamps } from '../src/culture/stamps.ts';
 import { offset } from '../src/life/ambient.ts';
 import { CHANCE_PER_CHECK, FIRST_MOMENT, Moments } from '../src/life/moments.ts';
 import type { Place } from '../src/life/places.ts';
 import { metres, RoadGraph, seeded } from '../src/sim.ts';
-
-describe('stamp book', () => {
-  const all = catalogue();
-  it('has one stamp per neighbourhood, landmark, festival and rare moment, each once', () => {
-    expect(new Set(all.map((s) => s.id)).size).toBe(all.length);
-    for (const c of CITIES) for (const a of c.areas) expect(all.some((s) => s.id === placeStamp(a.id))).toBe(true);
-    expect(all.some((s) => s.id === landmarkStamp('asakusa', 'Kaminarimon'))).toBe(true);
-    expect(all.some((s) => s.id === landmarkStamp('circular-quay', 'Sydney Harbour Bridge'))).toBe(true);
-    expect(all.filter((s) => s.kind === 'moment').map((s) => s.id)).toEqual(['moment:busker', 'moment:wedding', 'moment:rooftop-cat', 'moment:kites']);
-  });
-
-  it('festivals and seasons stamp only what that city has', () => {
-    expect(seasonalStamps('tokyo', ['illumination', 'lanterns'], 'sakura', false, false)).toEqual(['festival:tokyo:illumination', 'festival:tokyo:sakura']);
-    expect(seasonalStamps('newyork', [], 'green', true, true)).toEqual(['festival:newyork:snow', 'festival:newyork:new-year']);
-    // Lantern streets hang all year: not a festival stamp.
-    expect(seasonalStamps('singapore', ['lanterns'], 'green', false, false)).toEqual([]);
-  });
-});
 
 describe('rare moments', () => {
   const c = { lng: 103.8445, lat: 1.283, radius: 700, id: 'test' };
@@ -51,12 +31,10 @@ describe('rare moments', () => {
     expect(m.possible).not.toContain('wedding');
   });
 
-  it('never in the first minutes, only now and then, and not when switched off', () => {
+  it('never in the first minutes, and only now and then', () => {
     const m = make();
-    const ctx = { hour: 15, weekday: 6, wet: 0, allowed: true };
+    const ctx = { hour: 15, weekday: 6, wet: 0 };
     expect(m.maybeStart(30, ctx)).toBeNull();
-    // Switched off: nothing, ever.
-    for (let t = FIRST_MOMENT[1]; t < 4000; t += 60) expect(m.maybeStart(t, { ...ctx, allowed: false })).toBeNull();
     let started = 0;
     const n = make();
     for (let t = FIRST_MOMENT[1] + 1; t < FIRST_MOMENT[1] + 600; t += 1) if (n.maybeStart(t, ctx)) started++;

@@ -22,10 +22,9 @@ mkdirSync(OUT, { recursive: true });
 const CASES = [
   { name: 'singapore-chinatown-day', hash: 'singapore/chinatown?t=12.5&d=6', min: { people: 150, buildings: 800, props: 300, landmarks: 1 } },
   { name: 'tokyo-asakusa-night', hash: 'tokyo/asakusa?t=21&d=5', night: true, min: { people: 150, buildings: 2000, props: 300, landmarks: 3 } },
-  { name: 'tokyo-shibuya-night', hash: 'tokyo/shibuya?t=22.5&d=5', night: true, min: { people: 300, buildings: 1500, props: 200 }, budgetMs: 8 },
-  { name: 'sydney-circular-quay-day', hash: 'sydney/circular-quay?t=15&d=6', min: { people: 40, buildings: 400, props: 200, landmarks: 1 } },
-  { name: 'new-york-times-square-night', hash: 'new-york/times-square?t=21&d=6', night: true, min: { people: 100, buildings: 1500, props: 200 } },
-  { name: 'shanghai-the-bund-night', hash: 'shanghai/the-bund?t=20', night: true, min: { people: 20, buildings: 150, props: 100, landmarks: 4 } },
+  { name: 'sydney-newtown-day', hash: 'sydney/newtown?t=15&d=6', min: { people: 100, buildings: 1000, props: 200 } },
+  { name: 'new-york-west-village-night', hash: 'new-york/west-village?t=21&d=6', night: true, min: { people: 100, buildings: 800, props: 200 } },
+  { name: 'shanghai-french-concession-night', hash: 'shanghai/french-concession?t=20', night: true, min: { people: 60, buildings: 500, props: 150 } },
   // Click someone and follow them: a caption appears and the camera keeps them in the middle.
   {
     name: 'follow-someone',
@@ -55,60 +54,44 @@ const CASES = [
       if (!r.following) fails.push('clicking a person did not follow them');
       if (!r.caption) fails.push('no caption while following');
       if (r.zoom < 18.8) fails.push(`follow camera did not move in (zoom ${r.zoom.toFixed(2)})`);
-      // Adopt them as your resident: they get a name, a routine and a diary.
-      await page.click('#follow-adopt');
-      await page.click('[data-resident="yes"]');
-      await page.waitForTimeout(1500);
-      const res = await page.evaluate(() => ({ name: window.__cozy.journal.data.resident?.name, stops: window.__cozy.journal.data.resident?.weekday.length ?? 0, here: !!window.__cozy.world.residentPerson }));
-      if (!res.name || res.stops < 3) fails.push('adopting a resident did not give them a routine');
-      if (!res.here) fails.push('the resident is not out and about');
       await page.keyboard.press('Escape');
       if (!(await page.evaluate(() => document.getElementById('follow').hidden))) fails.push('Esc did not stop following');
-      await page.click('#journal-open');
-      await page.click('[data-tab="resident"]');
-      const diaryShown = await page.evaluate(() => document.querySelectorAll('#journal .routine p').length);
-      if (diaryShown < 6) fails.push('the Resident tab does not show their week');
-      await page.click('[data-journal-close]');
-      return { caption: r.caption, resident: res.name, fails };
+      return { caption: r.caption, fails };
     },
   },
-  // A stray turns up in Asakusa: tap it, adopt it, and it's in the shelter.
+  // The neighbourhood's cats and dogs: two napping on sills and doorsteps, another wandering by; tap one to meet it.
   {
-    name: 'adopt-a-stray',
+    name: 'cats-and-dogs',
     hash: 'tokyo/asakusa?t=11&d=6',
     min: { people: 100 },
     async extra(page) {
-      const id = await page.evaluate(() => window.__cozy.bringStray(0));
-      if (!id) return { fails: ['no stray came'] };
-      await page.evaluate(() => {
+      const r = await page.evaluate(() => {
         const w = window.__cozy.world;
+        const id = window.__cozy.bringPet(0);
         for (let i = 0; i < 30; i++) w.pets.step(0.1);
-        const v = w.pets.views()[0];
-        window.__cozy.map.jumpTo({ center: [v.lng, v.lat], zoom: 19.5, pitch: 50 });
+        const v = w.pets.views().find((x) => x.id === id);
+        if (v) window.__cozy.map.jumpTo({ center: [v.lng, v.lat], zoom: 19.5, pitch: 50 });
+        return { id, napping: w.pets.napping.length };
       });
+      if (!r.id) return { fails: ['nobody wandered by'] };
       await page.waitForTimeout(1500);
-      const pt = await page.evaluate(() => {
-        const v = window.__cozy.world.pets.views()[0];
+      const pt = await page.evaluate((id) => {
+        const v = window.__cozy.world.pets.views().find((x) => x.id === id);
         const s = window.__cozy.map.project([v.lng, v.lat]);
         return { x: s.x, y: s.y };
-      });
+      }, r.id);
       await page.mouse.click(pt.x, pt.y - 15);
-      await page.waitForTimeout(600);
-      const card = await page.evaluate(() => !document.getElementById('adopt').hidden);
-      if (!card) return { fails: ['tapping the stray did not offer to adopt it'] };
-      await page.click('[data-adopt="yes"]');
-      await page.click('#journal-open');
-      await page.waitForTimeout(400);
-      const r = await page.evaluate(() => ({ pets: window.__cozy.journal.data.pets.length, cards: document.querySelectorAll('#journal .pet').length }));
+      await page.waitForTimeout(800);
+      const said = await page.evaluate(() => document.getElementById('toast').textContent);
       const fails = [];
-      if (r.pets !== 1) fails.push(`${r.pets} pets adopted, expected 1`);
-      if (r.cards !== 1) fails.push(`the shelter shows ${r.cards} pets`);
-      return { adopted: id, fails };
+      if (r.napping !== 2) fails.push(`${r.napping} napping, expected 2`);
+      if (!/cat|dog/.test(said)) fails.push(`tapping it said "${said}"`);
+      return { said, fails };
     },
   },
-  // A rare moment: a busker draws a crowd; seeing it earns a stamp, and the stamp book shows it.
+  // A rare moment: a busker draws a crowd.
   {
-    name: 'busker-and-stamps',
+    name: 'busker',
     hash: 'singapore/chinatown?t=15&d=6&w=clear',
     min: { people: 100 },
     async extra(page) {
@@ -121,92 +104,37 @@ const CASES = [
         return { crowd: w.moments.folk().length };
       });
       if (!r) return { fails: ['no busker spot in Chinatown'] };
-      // Seen for a couple of seconds: stamped.
-      await page.waitForFunction(() => !!window.__cozy.journal.data.stamps['moment:busker'], null, { timeout: 15_000 }).catch(() => undefined);
-      await page.click('#journal-open');
-      await page.click('[data-tab="stamps"]');
-      await page.waitForTimeout(400);
-      const s = await page.evaluate(() => ({ stamped: !!window.__cozy.journal.data.stamps['moment:busker'], place: !!window.__cozy.journal.data.stamps['place:chinatown'], shown: document.querySelectorAll('#journal .stamp.earned').length }));
-      const fails = [];
-      if (r.crowd < 6) fails.push(`only ${r.crowd} people at the busker`);
-      if (!s.stamped) fails.push('seeing the busker did not earn its stamp');
-      if (!s.place) fails.push('visiting Chinatown did not earn its stamp');
-      if (s.shown < 2) fails.push(`the stamp book shows ${s.shown} stamps`);
-      return { crowd: r.crowd, stamps: s.shown, fails };
+      await page.waitForTimeout(1500);
+      return { crowd: r.crowd, fails: r.crowd < 6 ? [`only ${r.crowd} people at the busker`] : [] };
     },
   },
-  // A focus session: when it's done, something grows in the neighbourhood.
+  // The focus timer: the controls step aside while it runs, a ring fills, and a note says when it's done.
   {
-    name: 'focus-session-grows',
+    name: 'focus-timer',
     hash: 'tokyo/asakusa?t=15&d=6&w=clear',
     min: { people: 100 },
     async extra(page) {
-      await page.click('#journal-open');
-      await page.click('[data-tab="grow"]');
-      await page.click('[data-session-focus]');
-      await page.click('[data-session="15"]');
-      const ring = await page.evaluate(() => !document.getElementById('session-ring').hidden);
-      await page.evaluate(() => window.__cozy.finishSession());
-      await page.waitForTimeout(1500);
-      const r = await page.evaluate(() => ({ done: window.__cozy.journal.data.sessions.done.asakusa ?? 0, planters: window.__cozy.world.layer.props.filter((p) => p.list[0]?.model === 'planter').reduce((a, p) => a + p.mesh.count, 0) }));
+      await page.click('[data-panel="timer"]');
+      await page.click('[data-timer="25"]');
+      await page.waitForTimeout(1200);
+      const running = await page.evaluate(() => ({ ring: !document.getElementById('timer-ring').hidden, focus: document.body.classList.contains('focus') }));
+      await page.evaluate(() => window.__cozy.finishTimer());
+      await page.waitForTimeout(500);
+      await page.click('#unfocus');
+      await page.waitForTimeout(800);
+      const after = await page.evaluate(() => ({ ring: !document.getElementById('timer-ring').hidden, said: document.getElementById('toast').textContent }));
       const fails = [];
-      if (!ring) fails.push('no progress ring while the session runs');
-      if (r.done !== 1) fails.push(`sessions done ${r.done}`);
-      if (r.planters < 1) fails.push('nothing grew');
-      await page.click('[data-journal-close]').catch(() => undefined);
-      return { grown: r.planters, fails };
+      if (!running.ring) fails.push('no ring while the timer runs');
+      if (!running.focus) fails.push('the controls did not step aside');
+      if (after.ring) fails.push('the ring stayed after the timer finished');
+      if (!/25 minutes done/.test(after.said)) fails.push(`no note when done ("${after.said}")`);
+      return { fails };
     },
   },
-  // A postcard of the view: framed, with its caption, ready to save or share.
-  {
-    name: 'postcard',
-    hash: 'new-york/west-village?t=16&d=6&w=clear',
-    min: { people: 50 },
-    async extra(page) {
-      await page.click('#postcard-open');
-      await page.waitForFunction(() => !document.getElementById('postcard').hidden && document.getElementById('postcard-img').naturalWidth > 0, null, { timeout: 20_000 }).catch(() => undefined);
-      const r = await page.evaluate(() => {
-        const img = document.getElementById('postcard-img');
-        return { open: !document.getElementById('postcard').hidden, w: img.naturalWidth, h: img.naturalHeight, save: document.getElementById('postcard-save').getAttribute('download') };
-      });
-      const fails = [];
-      if (!r.open || r.w < 800) fails.push(`no postcard (${r.w}×${r.h})`);
-      if (!r.save?.includes('west-village')) fails.push('the postcard cannot be saved');
-      return { postcard: `${r.w}x${r.h}`, fails };
-    },
-  },
-  // "Watch it grow": a link opens DUMBO in 1850; buildings rise by their year, bridges open in theirs.
-  {
-    name: 'history-dumbo',
-    hash: 'new-york/dumbo?history=1850',
-    min: { people: 20 },
-    async extra(page) {
-      await page.waitForFunction(() => !!window.__cozy.historyState(), null, { timeout: 15_000 }).catch(() => undefined);
-      const at = (y) =>
-        page.evaluate((y) => {
-          window.__cozy.setHistoryYear(y);
-          const w = window.__cozy.world;
-          return { built: w.builtShare, bridges: w.layer.landmarks.children.length, era: w.era, bar: !document.getElementById('history').hidden, year: document.getElementById('history-year').textContent };
-        }, y);
-      const fails = [];
-      const y1850 = await at(1850);
-      if (!y1850.bar) fails.push('the playback did not start from the link');
-      if (y1850.year !== '1850') fails.push(`the bar shows ${y1850.year}`);
-      if (!(y1850.built > 0 && y1850.built < 0.8)) fails.push(`in 1850, ${Math.round(y1850.built * 100)}% of buildings stand`);
-      if (y1850.bridges !== 0) fails.push('bridges stand in 1850');
-      if (y1850.era !== 'carriage') fails.push(`1850 has ${y1850.era} traffic`);
-      const y1890 = await at(1890);
-      if (y1890.bridges < 1) fails.push('no Brooklyn Bridge in 1890');
-      await page.click('#history-today');
-      const today = await page.evaluate(() => ({ playing: !!window.__cozy.historyState(), built: window.__cozy.world.builtShare }));
-      if (today.playing || today.built !== 1) fails.push('"Today" did not bring back today');
-      return { built1850: Math.round(y1850.built * 100), fails };
-    },
-  },
-  // A link to New Year's Eve in Sydney: fireworks over the harbour and a crowd by the water.
+  // A link to New Year's Eve in Sydney: fireworks, and a crowd out to watch.
   {
     name: 'sydney-new-year-fireworks',
-    hash: 'sydney/circular-quay?t=0.05&date=2027-01-01',
+    hash: 'sydney/newtown?t=0.05&date=2027-01-01',
     night: true,
     min: { people: 40 },
     async extra(page) {
@@ -261,8 +189,8 @@ async function run(c) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
-    // The weather service rate-limits automated runs; the app copes without it.
-    if (m.type() === 'error' && !/429|open-meteo/i.test(m.text())) errors.push(`console: ${m.text().slice(0, 200)}`);
+    // The weather service rate-limits automated runs (and is sometimes down); the app copes without it.
+    if (m.type() === 'error' && !/429|open-meteo/i.test(`${m.text()} ${m.location()?.url ?? ''}`)) errors.push(`console: ${m.text().slice(0, 200)}`);
   });
   const t0 = Date.now();
   await page.goto(`${BASE}?debug#${c.hash}`);

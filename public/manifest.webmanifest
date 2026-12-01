@@ -1,7 +1,7 @@
 {
   "name": "Cozy City",
   "short_name": "Cozy City",
-  "description": "Cozy little dioramas of real neighbourhoods to keep open while you work: townsfolk, traffic, real time and weather, and a soft soundscape.",
+  "description": "A little window onto a real neighbourhood to keep you company while you work: tiny townsfolk going about their day, the real time and weather, and soft generated music.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

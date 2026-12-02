@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { FACADES, type Facade, type FacadeChoice } from '../culture/facades.ts';
+import type { Materials } from '../look.ts';
 import { ramp } from './models.ts';
 
 export interface BuildingSpec {
@@ -269,6 +270,8 @@ function roofMaterial(): THREE.MeshToonMaterial {
   return m;
 }
 
+const fract = (x: number) => x - Math.floor(x);
+
 /** Collects one mesh's vertices, with which building each vertex belongs to. */
 class Builder {
   pos: number[] = [];
@@ -369,6 +372,7 @@ export interface BuiltMeshes {
 export function buildingGeometry(
   specs: BuildingSpec[],
   toLocal: (lng: number, lat: number) => { x: number; z: number },
+  materials?: Materials,
 ): { style: Style | 'roof'; geometry: THREE.BufferGeometry; owner: Int32Array }[] {
   const byStyle = new Map<Style, Builder>();
   const get = (s: Style) => {
@@ -379,12 +383,26 @@ export function buildingGeometry(
   const roofs = new Builder();
   const colour = new THREE.Color();
   const white = new THREE.Color('#ffffff');
+  const card = new THREE.Color();
+  /** The model look: card in the city's shades, keeping a little of the building's own colour. */
+  const wallOf = (s: BuildingSpec) => {
+    colour.set(s.choice.colour);
+    if (!materials) return colour;
+    const pick = materials.walls[Math.floor(fract(s.seed * 7.31) * materials.walls.length)];
+    return colour.lerp(card.set(pick), 1 - materials.keep);
+  };
+  const roofOf = (s: BuildingSpec) => {
+    colour.set(s.choice.roof);
+    if (!materials) return colour;
+    const pick = materials.roofs[Math.floor(fract(s.seed * 3.17 + 0.4) * materials.roofs.length)];
+    return colour.lerp(card.set(pick), 1 - materials.keep * 0.25);
+  };
   for (const s of specs) {
     const ring = s.ring[0][0] === s.ring.at(-1)![0] && s.ring[0][1] === s.ring.at(-1)![1] ? s.ring.slice(0, -1) : s.ring;
     if (ring.length < 3) continue;
     const pts = ring.map(([lng, lat]) => toLocal(lng, lat));
     if (Math.abs(signedArea(pts)) < 1) continue;
-    colour.set(s.choice.colour);
+    wallOf(s);
     const shop = s.choice.shopfront && s.base < 1 && s.height > SHOP_HEIGHT + 2;
     if (shop) {
       walls(get('shop'), pts, s.base, SHOP_HEIGHT, 0, 'shop', white, s.seed, s.index);
@@ -392,7 +410,7 @@ export function buildingGeometry(
     } else {
       walls(get(s.choice.facade), pts, s.base, s.height, 0, s.choice.facade, colour, s.seed, s.index);
     }
-    roof(roofs, pts, s.height, colour.set(s.choice.roof), s.index);
+    roof(roofs, pts, s.height, roofOf(s), s.index);
   }
   const out: { style: Style | 'roof'; geometry: THREE.BufferGeometry; owner: Int32Array }[] = [];
   for (const style of [...FACADES, 'shop'] as Style[]) {
@@ -404,11 +422,14 @@ export function buildingGeometry(
 }
 
 /** Build every building of a neighbourhood into a handful of meshes (one per facade style, shops, roofs). */
-export function buildBuildings(specs: BuildingSpec[], toLocal: (lng: number, lat: number) => { x: number; z: number }): BuiltMeshes {
+export function buildBuildings(specs: BuildingSpec[], toLocal: (lng: number, lat: number) => { x: number; z: number }, materials?: Materials): BuiltMeshes {
   const meshes: THREE.Mesh[] = [];
   const owners: Int32Array[] = [];
-  for (const { style, geometry, owner } of buildingGeometry(specs, toLocal)) {
-    const mesh = new THREE.Mesh(geometry, style === 'roof' ? roofMaterial() : facadeMaterial(style));
+  for (const { style, geometry, owner } of buildingGeometry(specs, toLocal, materials)) {
+    const material = style === 'roof' ? roofMaterial() : facadeMaterial(style);
+    // Shopfronts take the card's tint too, so their awnings are the only bright thing about them.
+    if (style === 'shop' && materials) material.color.set(materials.shop);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     meshes.push(mesh);
     owners.push(owner);

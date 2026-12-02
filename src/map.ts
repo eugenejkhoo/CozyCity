@@ -13,6 +13,7 @@ import type { GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Area } from './cities.ts';
 import type { Theme } from './culture/themes.ts';
+import { MODEL, MODEL_GROUND } from './look.ts';
 import { colourAt, mix, type Role } from './palette.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -59,7 +60,15 @@ const HIDDEN = /^(boundary|highway-shield|road_shield|landcover_(ice|glacier)|bu
  * visible; at least 9 m (taller than the toy townsfolk), or 7 m for small
  * footprints (under 150 m²), so little houses stay little and the skyline varies.
  */
-export const toyHeight = (h: number, footprint = Infinity) => Math.max(footprint < 150 ? 7 : 9, Math.min(h, 90) * 0.8);
+export const toyHeight = (h: number, footprint = Infinity) => {
+  if (MODEL) {
+    // The model is built floor by floor, and a row of shophouses or townhouses stays one row:
+    // neighbours a little apart in height line up (only kiosk-sized footprints stay low).
+    const toy = Math.max(footprint < 60 ? 6 : 9, Math.min(h, 90) * 0.8);
+    return Math.round(toy / 3) * 3;
+  }
+  return Math.max(footprint < 150 ? 7 : 9, Math.min(h, 90) * 0.8);
+};
 
 /** How far out the camera can go. */
 export const MIN_ZOOM = 17.5;
@@ -96,7 +105,9 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 /** One-time changes once the style has loaded: hide clutter, add the diorama's own layers. */
 export function prepareStyle(map: maplibregl.Map): void {
   for (const layer of map.getStyle().layers) {
-    if (HIDDEN.test(layer.id)) map.setLayoutProperty(layer.id, 'visibility', 'none');
+    // The model has no writing on the ground and no dashed railway sleepers: just the ground itself.
+    const own = MODEL && (layer.type === 'symbol' || /dashline|hatching/.test(layer.id));
+    if (HIDDEN.test(layer.id) || own) map.setLayoutProperty(layer.id, 'visibility', 'none');
   }
   // Softer, rounder roads.
   for (const id of ['highway_minor', 'highway_major_inner', 'highway_motorway_inner', 'highway_path']) {
@@ -185,6 +196,13 @@ export function applyPalette(map: maplibregl.Map, dark: number, theme: Theme, sn
 /** A palette role's colour, with the city's own night colours for ground and roads. */
 function roleColour(role: Role, dark: number, theme: Theme): string {
   const own = NIGHT_ROLE[role];
+  const model = MODEL ? (MODEL_GROUND as Partial<Record<Role, readonly [string, string, string]>>)[role] : undefined;
+  if (model) {
+    // Card and paper by day; after dark, half way to the city's own night colours.
+    const [day, dusk, night] = model;
+    const base = dark <= 0.5 ? mix(day, dusk, dark / 0.5) : mix(dusk, night, (dark - 0.5) / 0.5);
+    return own && dark > 0.5 && role !== 'table' ? mix(base, theme.night[own], ((dark - 0.5) / 0.5) * 0.5) : base;
+  }
   if (!own || dark <= 0.5) return colourAt(role, dark);
   return mix(colourAt(role, 0.5), theme.night[own], (dark - 0.5) / 0.5);
 }

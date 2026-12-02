@@ -107,6 +107,42 @@ Try **Newtown** at noon and then on Friday at 23:00, as the crowds move from
 the cafés to the pubs. Or **Watch a day** in Shanghai's French Concession for
 the tai chi at dawn and dancing after dinner.
 
+### Trying the new look: the window seat
+
+A new look is being tried out behind a switch. Add `?look=model` to the
+address (for example `/?look=model#new-york/west-village`) and it's remembered
+on this device; `?look=classic` goes back. The usual look stays the default.
+
+- **The Model.** Each neighbourhood becomes an architect's model on a wooden
+  table: card buildings in a few close shades per city (brick-printed card in
+  West Village, painted shophouse card in Chinatown, pale plaster and dark
+  timber in Asakusa), flocked trees, paper roads, and no map labels. A real sun
+  (where it actually is for that place and time, kept between 42° and 65° up so
+  shadows stay readable) casts soft shadows by day; at night the model is lit
+  from inside, cool and dim with warm windows and lamps.
+- **Painted figures.** Townsfolk are larger than true scale, as real model
+  figures are, with legs that stride and arms that swing, faces, hair, and
+  something to carry: a tote, a satchel, a backpack, a phone, a walking stick,
+  a helmet on scooters. Each person keeps the same outfit all day.
+- **The window seat.** You sit at the window of a café across the street (a
+  kopitiam in Chinatown, a kissaten in Asakusa, a terrace café in Newtown,
+  exposed brick in West Village, a salon in the French Concession). The
+  controls are the things on the sill:
+
+| On the sill | What it does |
+|---|---|
+| The curtain | Just the town: the curtain draws in and the sill clears (the mug stays). |
+| The mug | The focus timer. The coffee goes down as the time passes, and it steams while it runs. |
+| The note | Where you are, the time and the weather. Tap it to take another seat (Places). |
+| The radio | Sound. The dial lights up while it's on. |
+| The menu card | Weather, time of day, drifting and installing. |
+| The bell | Rings when the timer is done. |
+
+Captions show low in the window, like film subtitles. Touch the town (drag,
+turn, tilt or zoom) and you get up: the room fades and the whole view is yours.
+Leave it alone for 40 seconds, tap **Back to my seat**, or press Esc, and you
+sit back down. On a phone the room shrinks to a strip of sill.
+
 ## Little things to notice
 
 Nothing here needs looking after, and nothing nags: no streaks, countdowns or
@@ -197,8 +233,10 @@ push notifications. Focus mode hides every control.
 - `src/main.ts`: the page: panels, time and weather, focus mode and the loop;
   `src/ui/` holds following someone (`follow.ts`, including the glide and
   the line-of-sight check over the roofs), the drift camera choosing who to
-  watch (`drift.ts`), the focus timer and its bell (`timer.ts`, `bell.ts`), and
-  the notes.
+  watch (`drift.ts`), the focus timer and its bell (`timer.ts`, `bell.ts`),
+  the café window seat (`room.ts`, `room.css`), and the notes.
+- `src/look.ts`: which look is shown (`?look=model`), and the model look's
+  card, roof and flocking colours for each city.
 - `src/notes.ts`: the little notes on what's happening.
 - `src/map.ts`: OpenFreeMap's light style recoloured into pastels that blend
   day → dusk → night (and white under snow), and the diorama's soft edge.
@@ -206,7 +244,10 @@ push notifications. Focus mode hides every control.
   Buildings are extruded from their footprints with facade textures drawn in
   code and windows lit in the shader (`buildings.ts`); toys and landmarks are
   built from simple shapes (`models.ts`, `landmarks.ts`); fireworks are glowing
-  points (`fireworks.ts`). No downloaded assets.
+  points (`fireworks.ts`). The model look's painted figures walk in the vertex
+  shader (`people.ts`), and its sun shadows are drawn in a pass of their own,
+  because MapLibre narrows the depth range for custom layers. No downloaded
+  assets.
 - `public/sw.js`: the service worker that makes it open instantly and work
   offline (the page network-first, built files cache-first, map tiles from the
   cache while refreshing in the background; weather is never cached).
@@ -245,6 +286,10 @@ push notifications. Focus mode hides every control.
 - Fireworks and snow show only when the date (real, or in a link) and the
   weather call for them.
 - The soft edges (tilt-shift) are a CSS blur over the map, and they switch off
-  on their own on slower devices.
+  on their own on slower devices. In the model look, the sun's shadows are the
+  next thing to go on a slow device.
+- The model look is being tried out in all five places but was tuned in West
+  Village and Chinatown. The window's rooms are drawn in CSS, one style with
+  each city's colours, not painted rooms.
 - Next: richer street life up close (pairs chatting, benches, queues,
   cyclists, more dog walkers), and longer, less repetitive music.

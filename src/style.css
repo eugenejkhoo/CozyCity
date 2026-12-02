@@ -52,7 +52,7 @@ body.lowfx #tilt { display: none; }
 
 /* The focus timer is done: a warm light breathes in from the edges, three times. */
 #glow {
-  position: absolute;
+  position: fixed;
   inset: 0;
   pointer-events: none;
   opacity: 0;

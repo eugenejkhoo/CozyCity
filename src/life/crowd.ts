@@ -26,6 +26,8 @@ interface Straight {
 
 export interface Person {
   colour: string;
+  /** Steady 0 … 1: how they're drawn (build, hair, skin), separate from the random stream. */
+  look: number;
   /** Node route being walked; legs are route[i] → route[i + 1]. */
   route: number[];
   leg: number;
@@ -75,6 +77,7 @@ export interface PersonView {
   phase: number;
   alpha: number;
   colour: string;
+  look: number;
   kid: boolean;
   dog: string | null;
   balloon: string | null;
@@ -127,6 +130,8 @@ export class Crowd {
   private cooldown: Float32Array;
   /** Where the next round of spawning starts, so every place gets its turn. */
   private cursor = 0;
+  /** People made so far (their looks are spread along it, not drawn from the random stream). */
+  private made = 0;
   private strollers = 0;
   private indoorEdges = new Set<number>();
   /** Per edge: metres from the centre line to walk, left and right of a → b, clear of buildings. */
@@ -230,7 +235,7 @@ export class Crowd {
   view(p: Person): PersonView {
     if (p.leader) return this.companionView(p);
     const g = this.g;
-    const base = { phase: p.phase, alpha: p.alpha, colour: p.colour, kid: p.kid, dog: p.dog, balloon: p.balloon };
+    const base = { phase: p.phase, alpha: p.alpha, colour: p.colour, look: p.look, kid: p.kid, dog: p.dog, balloon: p.balloon };
     if (p.straight) {
       const s = p.straight;
       const t = Math.min(1, s.pos / (s.len || 1));
@@ -272,7 +277,7 @@ export class Crowd {
   private companionView(p: Person): PersonView {
     const v = this.view(p.leader!);
     const gap = 1.3 * this.kerb;
-    const own = { colour: p.colour, kid: p.kid, dog: p.dog, balloon: p.balloon, phase: p.phase, alpha: p.alpha };
+    const own = { colour: p.colour, look: p.look, kid: p.kid, dog: p.dog, balloon: p.balloon, phase: p.phase, alpha: p.alpha };
     if (v.pose === 'walk') {
       // Step towards the road if the leader is out on a pavement, so neither walks into a wall.
       const lateral = Math.abs(v.lateral) > gap ? v.lateral - Math.sign(v.lateral) * gap : v.lateral + gap;
@@ -493,6 +498,8 @@ export class Crowd {
   private newPerson(): Person {
     return {
       colour: this.colours[Math.floor(this.rand() * this.colours.length)],
+      // The golden ratio spreads consecutive people evenly across the looks.
+      look: (++this.made * 0.6180339887 + 0.137) % 1,
       route: [],
       leg: 0,
       pos: 0,

@@ -30,6 +30,7 @@ import { nightUniforms } from './scene/buildings.ts';
 import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
 import { showArea, toyHeight } from './map.ts';
+import { FOLK_BOOST } from './look.ts';
 import { PEOPLE_COLOURS } from './palette.ts';
 import { metresPerPixel, Precipitation } from './render.ts';
 import { SceneLayer, type Glow } from './scene/layer.ts';
@@ -65,8 +66,13 @@ const GLOW: Partial<Record<Category, string>> = {
   transit: '#9fb4ff',
 };
 
+/** Toy scale of the townsfolk for a map scale: readable when zoomed out, near life size close up (larger in the model look). */
+export const folkScaleAt = (mpp: number) => Math.min(3, Math.max(1.25, (20 * mpp) / 2)) * FOLK_BOOST;
+
 export interface Env {
   dark: number;
+  /** The sun (degrees): altitude and azimuth clockwise from north. */
+  sun?: { altitude: number; azimuth: number };
   precipitation: 'rain' | 'snow' | 'none';
   intensity: number;
   moment: Moment;
@@ -423,7 +429,7 @@ export class World {
     if (zoom < 16.5) return null;
     const c = this.map.getCenter();
     const mpp = metresPerPixel(c.lat, zoom);
-    const folkScale = Math.min(3, Math.max(1.25, (20 * mpp) / 2));
+    const folkScale = folkScaleAt(mpp);
     // Aim at the middle of the figure, not their feet.
     const lift = ((0.8 * folkScale) / mpp) * Math.sin((this.map.getPitch() * Math.PI) / 180);
     let best: Person | null = null;
@@ -475,7 +481,7 @@ export class World {
     const zoom = this.map.getZoom();
     if (zoom < 16.5) return null;
     const mpp = metresPerPixel(this.map.getCenter().lat, zoom);
-    const folkScale = Math.min(3, Math.max(1.25, (20 * mpp) / 2));
+    const folkScale = folkScaleAt(mpp);
     const pitch = Math.sin((this.map.getPitch() * Math.PI) / 180);
     let best: PetView | null = null;
     let bd = radius;
@@ -624,7 +630,7 @@ export class World {
     const mpp = metresPerPixel(centre.lat, zoom);
     // Toy scale: things stay readable when zoomed out, and come back to near life size close up.
     const carScale = Math.min(4, Math.max(1.2, (16 * mpp) / 4.2));
-    const folkScale = Math.min(3, Math.max(1.25, (20 * mpp) / 2));
+    const folkScale = folkScaleAt(mpp);
     const side = this.left ? 1 : -1;
 
     // Only what's on screen is drawn.
@@ -700,6 +706,8 @@ export class World {
       beach: this.beachOut,
       carScale,
       folkScale,
+      centre: { lng: centre.lng, lat: centre.lat },
+      sun: env.sun,
     });
     this.map.triggerRepaint();
     this.stats = { cars: cars.length, people: folk.length };

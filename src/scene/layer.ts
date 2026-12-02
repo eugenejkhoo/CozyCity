@@ -16,6 +16,9 @@ import type { BridgeSpec, LandmarkSpec } from '../culture/landmarks.ts';
 import { pointAt } from '../culture/landmarks.ts';
 import { bridgeTower, chain, landmarkGeometry } from './landmarks.ts';
 import { STRIPE } from '../culture/crossings.ts';
+import { MATERIALS, MODEL } from '../look.ts';
+import { mix } from '../palette.ts';
+import { Mode, outfitFor, People, type Outfit } from './people.ts';
 import { Fireworks } from './fireworks.ts';
 import { PetRenderer } from './pets.ts';
 import type { PetView } from '../life/pets.ts';
@@ -74,6 +77,8 @@ export interface FolkPlaced extends Placed {
   balloon?: string | null;
   /** Sitting on a bench (not on a towel or a hawker stool). */
   bench?: boolean;
+  /** Steady 0 … 1 per person: what they look like (People v2). */
+  look?: number;
 }
 
 export interface BirdPlaced extends Placed {
@@ -112,12 +117,18 @@ export interface Frame {
   /** Toy scales (multipliers on real size) for this zoom. */
   carScale: number;
   folkScale: number;
+  /** Where the camera is looking (shadows are drawn around it). */
+  centre?: { lng: number; lat: number };
+  /** The sun, in degrees: altitude above the horizon and azimuth clockwise from north. */
+  sun?: { altitude: number; azimuth: number };
   /** The neighbourhood's cats and dogs. */
   pets?: PetView[];
   /** Rare moments: what people hold or set down, and kites. */
   momentProps?: MomentProp[];
   kites?: KiteView[];
 }
+
+type Extra = { y?: number; roll?: number; sx?: number; sy?: number; sz?: number; dx?: number; dz?: number; ls?: number };
 
 const MAX = { cars: 400, scooters: 150, parked: 600, folk: 1300, birds: 240, boats: 40, lamps: 1600, glows: 120, carriages: 80, dogs: 300, balloons: 250 };
 
@@ -172,6 +183,10 @@ export class SceneLayer implements CustomLayerInterface {
   private litAtNight = false;
 
   private m = {} as Record<string, THREE.InstancedMesh>;
+  /** The model look's townsfolk (People v2), and everyone's outfit once worked out. */
+  private people: People | null = null;
+  private outfits = new Map<string, Outfit>();
+  private sky = new THREE.Color();
   /** Static props, rebuilt per neighbourhood: mesh, how many are always shown, how many beach extras. */
   private props: { mesh: THREE.InstancedMesh; fixed: number; beach: number; list: Prop[]; human: boolean; flat: boolean; scale: (p: Prop) => number }[] = [];
   /** Current toy scale of human-sized props (they grow with the townsfolk when zoomed out). */
@@ -193,6 +208,12 @@ export class SceneLayer implements CustomLayerInterface {
     crowd: lightMaterial('#ffffff'),
     store: lightMaterial('#eaf6ff'),
   };
+  /** The model look: a real sun with shadows, caught on the ground by an invisible sheet. */
+  private shadows = MODEL;
+  private catcher: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial> | null = null;
+  private sunDir = new THREE.Vector3(0.55, 0.75, 0.35).normalize();
+  /** Sees nothing: rendering with it only brings the shadow map up to date. */
+  private shadowPass = new THREE.Camera();
   private carLampMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5 });
   private lanternMat = new THREE.MeshBasicMaterial({ color: '#ffe3a1', transparent: true, opacity: 0.6 });
   private panelMat = new THREE.MeshBasicMaterial({ color: '#eef7ff' });
@@ -233,7 +254,11 @@ export class SceneLayer implements CustomLayerInterface {
     m.carPools = instanced(pool(), this.pools.car, MAX.cars, false);
     // Scooters: a little rounded body; the rider is one of the townsfolk.
     m.scooters = instanced(car.body().scale(0.38, 0.55, 0.32), paint, MAX.scooters);
-    m.folk = instanced(folk(), toon(this.glow, '#ffffff', true), MAX.folk + MAX.scooters);
+    m.folk = instanced(folk(), toon(this.glow, '#ffffff', true), MODEL ? 1 : MAX.folk + MAX.scooters);
+    if (MODEL) {
+      this.people = new People(this.glow, MAX.folk);
+      this.scene.add(this.people.group);
+    }
     m.dogs = instanced(dog(), toon(undefined, '#ffffff', true), MAX.dogs);
     m.balloons = instanced(balloon(), toon(this.lanternGlow, '#ffffff', true), MAX.balloons);
     m.umbrellas = instanced(umbrella(), toon(), MAX.folk);
@@ -255,6 +280,54 @@ export class SceneLayer implements CustomLayerInterface {
     for (const mesh of Object.values(m)) this.scene.add(mesh);
     this.scene.add(this.landmarks);
     this.scene.add(this.buildings);
+    if (MODEL) this.setupShadows();
+  }
+
+  /** One sun, its shadow following the camera, and a sheet on the ground that shows only shadow. */
+  private setupShadows(): void {
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // The shadow map is drawn in a pass of its own (see render), not by the main one.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.shadowPass.layers.set(31);
+    const sun = this.sun;
+    sun.layers.enableAll();
+    // Its own layers, so the shadow pass sees the town even though the pass camera sees nothing.
+    sun.shadow.camera.layers.enableAll();
+    sun.shadow.radius = 2;
+    sun.castShadow = true;
+    // Sharper on desktops; phones keep memory and battery.
+    const size = matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
+    sun.shadow.mapSize.set(size, size);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.35;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 1600;
+    this.scene.add(sun.target);
+    this.catcher = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#5b4232', opacity: 0.24, depthWrite: false }));
+    this.catcher.position.y = 0.04;
+    this.catcher.receiveShadow = true;
+    this.catcher.renderOrder = -1;
+    this.catcher.frustumCulled = false;
+    this.scene.add(this.catcher);
+    this.castShadows(this.scene);
+  }
+
+  /** Everything solid casts and catches shadows; lights, glows and glass don't. */
+  private castShadows(root: THREE.Object3D): void {
+    if (!MODEL) return;
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh === this.catcher) return;
+      const solid = (mesh.material as THREE.Material).type === 'MeshToonMaterial';
+      mesh.castShadow = solid;
+      mesh.receiveShadow = solid;
+    });
+  }
+
+  /** Turn shadows off (slow machines) or back on. */
+  setShadows(on: boolean): void {
+    this.shadows = MODEL && on;
   }
 
   /** The neighbourhood's buildings, once (walls with facades, shopfronts, roofs). */
@@ -264,8 +337,10 @@ export class SceneLayer implements CustomLayerInterface {
       m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     }
-    this.built = buildBuildings(specs, (lng, lat) => this.local(lng, lat));
+    const materials = MODEL && this.theme ? MATERIALS[this.theme.id] : undefined;
+    this.built = buildBuildings(specs, (lng, lat) => this.local(lng, lat), materials);
     for (const m of this.built.meshes) this.buildings.add(m);
+    this.castShadows(this.buildings);
   }
 
   /** How many windows are lit in each building (0 … 1), by building index. */
@@ -304,6 +379,22 @@ export class SceneLayer implements CustomLayerInterface {
 
   setTheme(theme: Theme): void {
     this.theme = theme;
+    this.outfits.clear();
+  }
+
+  /** Someone's outfit (worked out once, then remembered). */
+  private outfit(p: { look?: number; colour?: string; kid?: boolean }, rider = false): Outfit {
+    const colour = p.colour ?? '#ffb86b';
+    const key = `${p.look ?? colour}|${p.kid ? 1 : 0}|${rider ? 1 : 0}`;
+    let o = this.outfits.get(key);
+    if (!o) {
+      // Without a seed (rare moments), the colour stands in for one.
+      const seed = p.look ?? parseInt(colour.slice(1), 16) / 0xffffff;
+      o = outfitFor(seed, colour, !!p.kid, this.theme?.id ?? 'newyork', rider);
+      if (this.outfits.size > 6000) this.outfits.clear();
+      this.outfits.set(key, o);
+    }
+    return o;
   }
 
   /** Lay out the neighbourhood's props (trees, lanterns, tables…), once. */
@@ -316,6 +407,13 @@ export class SceneLayer implements CustomLayerInterface {
     this.props = [];
     this.litTrees = [];
     this.litAtNight = false;
+    if (MODEL && this.theme) {
+      // Flocked trees in the city's soft greens (seasons still show through), and no air-con boxes.
+      const flock = MATERIALS[this.theme.id].trees;
+      props = props
+        .filter((p) => p.model !== 'acunit')
+        .map((p, i) => (p.model === 'tree' || p.model === 'palm' ? { ...p, colour: mix(p.colour, flock[i % flock.length], 0.6) } : p));
+    }
     const byModel = new Map<PropModel, Prop[]>();
     for (const p of props) {
       const list = byModel.get(p.model);
@@ -345,7 +443,8 @@ export class SceneLayer implements CustomLayerInterface {
       if (plain.length) add(plain, canopy, toon(undefined, '#ffffff', false, true));
       if (lit.length) {
         add(lit, canopy.clone(), toon(this.treeGlow, '#ffffff', false, true));
-        this.litTrees.push({ mesh: this.props.at(-1)!.mesh, day: lit.map((p) => p.colour), night: lit.map((p) => p.lights!) });
+        const night = lit.map((p) => (MODEL ? mix(p.colour, p.lights!, 0.5) : p.lights!));
+        this.litTrees.push({ mesh: this.props.at(-1)!.mesh, day: lit.map((p) => p.colour), night });
       }
     };
     trees(pick('tree'), tree.trunk(), tree.canopy());
@@ -377,6 +476,7 @@ export class SceneLayer implements CustomLayerInterface {
       // Coloured light spilling onto the street at night.
       this.signPools = add(signs, pool(), lightMaterial('#ffffff'), true, () => 9, true);
     }
+    for (const p of this.props) this.castShadows(p.mesh);
   }
 
   /** Write a prop mesh's instances (human-sized props at toy scale `k`); strings and signs stretch to size. */
@@ -457,6 +557,7 @@ export class SceneLayer implements CustomLayerInterface {
       mesh.frustumCulled = false;
       this.landmarks.add(mesh);
     }
+    this.castShadows(this.landmarks);
   }
 
   /** Lng/lat to local metres: x east, z south (web-mercator maths inlined: this runs thousands of times a frame). */
@@ -467,13 +568,13 @@ export class SceneLayer implements CustomLayerInterface {
   }
 
   /** Place an instance: position, heading (yaw), scale, optional extra lift/tilt/stretch. */
-  private put(
-    mesh: THREE.InstancedMesh,
-    i: number,
-    p: Placed,
-    scale: number,
-    extra: { y?: number; roll?: number; sx?: number; sy?: number; sz?: number; dx?: number; dz?: number; ls?: number } = {},
-  ): void {
+  private put(mesh: THREE.InstancedMesh, i: number, p: Placed, scale: number, extra: Extra = {}): void {
+    mesh.setMatrixAt(i, this.compose(p, scale, extra));
+    if (mesh.instanceColor && p.colour) mesh.setColorAt(i, this.c.set(p.colour));
+  }
+
+  /** The matrix for an instance (reused scratch: copy it before composing another). */
+  private compose(p: Placed, scale: number, extra: Extra = {}): THREE.Matrix4 {
     const { x, z } = this.local(p.lng, p.lat);
     // Lateral offset to the left of travel (heading measured from east, counter-clockwise),
     // widened for toy-sized cars unless the caller already chose the final offset (`ls`).
@@ -485,14 +586,100 @@ export class SceneLayer implements CustomLayerInterface {
     if (extra.roll) this.q.multiply(this.tilt.setFromAxisAngle(this.xAxis, extra.roll));
     const fade = p.alpha ?? 1;
     this.s.set(scale * (extra.sx ?? 1) * fade, scale * (extra.sy ?? 1) * fade, scale * (extra.sz ?? 1) * fade);
-    mesh.setMatrixAt(i, this.tm.compose(this.v, this.q, this.s));
-    if (mesh.instanceColor && p.colour) mesh.setColorAt(i, this.c.set(p.colour));
+    return this.tm.compose(this.v, this.q, this.s);
   }
 
   private finish(mesh: THREE.InstancedMesh, count: number): void {
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  /**
+   * The model's light: a warm sun from the real direction, but kept fairly
+   * high (like a lamp over a model on a table), so there's always some shape
+   * and never rows of roofs or whole streets lost in long winter shadow; soft
+   * bounce from the card ground; shadows that fade away as it gets dark.
+   */
+  private modelLight(f: Frame, citySky: string): void {
+    const day = 1 - f.dark;
+    // Night is a model in a dim room: cool light from above with a hint of the
+    // city's own colour, so pale card reads blue-grey and lit windows glow warm.
+    const n = Math.min(1, f.dark * 1.4);
+    this.hemi.color.set('#ffffff').lerp(this.sky.set('#9aa3d6').lerp(this.c.set(citySky), 0.2), n);
+    this.hemi.groundColor.set('#d8c8b6').lerp(this.c.set('#2e2a44'), n);
+    this.hemi.intensity = 1.85 - f.dark * 0.6;
+    this.sun.intensity = 1.45 * day;
+    this.sun.color.set('#fff1e2').lerp(this.c.set('#ffc59a'), Math.min(1, f.dark * 2.2));
+    if (f.sun && f.sun.altitude > -6) {
+      const alt = (Math.min(65, Math.max(42, f.sun.altitude)) * Math.PI) / 180;
+      const az = (f.sun.azimuth * Math.PI) / 180;
+      // Local x east, z south.
+      this.sunDir.set(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+    }
+    const at = f.centre ? this.local(f.centre.lng, f.centre.lat) : { x: 0, z: 0 };
+    this.sun.target.position.set(at.x, 0, at.z);
+    this.sun.position.set(at.x + this.sunDir.x * 700, this.sunDir.y * 700, at.z + this.sunDir.z * 700);
+    this.sun.target.updateMatrixWorld();
+    const on = this.shadows && f.dark < 0.75;
+    this.sun.castShadow = on;
+    if (this.catcher) {
+      this.catcher.visible = on;
+      this.catcher.material.opacity = 0.26 * Math.max(0, 1 - f.dark / 0.7);
+      this.catcher.position.x = at.x;
+      this.catcher.position.z = at.z;
+    }
+    if (on) {
+      // Shadows cover what's on screen: wider when zoomed out.
+      const reach = Math.min(420, Math.max(110, 70 * f.folkScale));
+      const cam = this.sun.shadow.camera;
+      if (cam.right !== reach) {
+        cam.left = -reach;
+        cam.right = reach;
+        cam.top = reach;
+        cam.bottom = -reach;
+        cam.updateProjectionMatrix();
+      }
+    }
+  }
+
+  /**
+   * One of the model look's figures: a stride while walking (with a small
+   * bob), a dance with arms up, slow tai chi, sitting with legs out on a bench.
+   */
+  private figure(p: FolkPlaced, s: number): void {
+    const o = this.outfit(p);
+    let y = 0;
+    let roll = 0;
+    let walk = 0;
+    let phase = p.phase;
+    let mode = Mode.Normal;
+    let heading = p.heading;
+    if (p.pose === 'walk') {
+      walk = p.kid ? 1.1 : 1;
+      y = Math.abs(Math.cos(p.phase)) * 0.05 * s;
+    } else if (p.pose === 'dance') {
+      walk = 1.2;
+      phase = p.phase * 1.4;
+      mode = Mode.ArmsUp;
+      y = Math.abs(Math.sin(p.phase)) * 0.25 * s;
+    } else if (p.pose === 'taichi') {
+      walk = 0.25;
+      mode = Mode.ArmsUp;
+      roll = Math.sin(p.phase * 0.5) * 0.06;
+    } else if (p.pose === 'sit') {
+      mode = Mode.Sit;
+      // Hips on the seat (about knee height), legs out in front.
+      y = (0.46 - 0.82) * s;
+      heading = p.heading;
+    } else if (p.pose === 'peek') {
+      roll = 0.22;
+    } else {
+      // Standing about: a slow shift of weight.
+      walk = 0.08;
+      phase = p.phase * 0.3;
+    }
+    this.people!.add(o, this.compose({ ...p, heading }, s, { y, roll, ls: 1 }), phase, walk, mode);
   }
 
   /** Write this frame's positions into the instanced meshes. */
@@ -510,15 +697,18 @@ export class SceneLayer implements CustomLayerInterface {
     this.hemi.groundColor.set('#f2d9cc').lerp(this.c.set(nightBounce), Math.min(1, f.dark * 1.4));
     nightUniforms.uNight.value = night;
     nightUniforms.uWinColour.value.set(this.theme?.night.window ?? '#ffd98a');
-    this.hemi.intensity = 2.3 - f.dark * 1.3;
-    this.sun.intensity = 1.5 * (1 - f.dark);
-    this.sun.color.set(f.dark > 0.2 ? '#ffd2b0' : '#ffffff');
-    // Townsfolk glow softly after dark, like little night lights; lanterns light up.
-    this.glow.value = 0.75 * night;
+    if (MODEL) this.modelLight(f, nightSky);
+    else {
+      this.hemi.intensity = 2.3 - f.dark * 1.3;
+      this.sun.intensity = 1.5 * (1 - f.dark);
+      this.sun.color.set(f.dark > 0.2 ? '#ffd2b0' : '#ffffff');
+    }
+    // Townsfolk glow softly after dark, like little night lights (painted model figures need less); lanterns light up.
+    this.glow.value = (MODEL ? 0.45 : 0.75) * night;
     this.lanternGlow.value = 0.08 + 0.9 * night;
     this.cabinGlow.value = 0.8 * night;
-    this.treeGlow.value = 0.85 * night;
-    // Festive trees switch from leaves to lights as it gets dark.
+    this.treeGlow.value = (MODEL ? 0.4 : 0.85) * night;
+    // Festive trees switch from leaves to lights as it gets dark (on the model, leaves strung with lights).
     if (night > 0.35 !== this.litAtNight) {
       this.litAtNight = night > 0.35;
       for (const t of this.litTrees) {
@@ -573,6 +763,7 @@ export class SceneLayer implements CustomLayerInterface {
     this.finish(m.carPools, night > 0.05 ? moving : 0);
 
     // Townsfolk, with benches under sitters, umbrellas in the rain, dogs and balloons.
+    this.people?.begin();
     let benches = 0;
     let umbrellas = 0;
     let dogs = 0;
@@ -607,7 +798,8 @@ export class SceneLayer implements CustomLayerInterface {
       }
       const placed = { ...p, heading };
       // The crowd already chose pavement offsets clear of buildings: don't widen them again.
-      this.put(m.folk, i, placed, s, { y, roll, sy, ls: 1 });
+      if (this.people) this.figure(placed, s);
+      else this.put(m.folk, i, placed, s, { y, roll, sy, ls: 1 });
       if (p.pose === 'sit' && p.bench !== false) this.put(m.benches, benches++, { ...placed, heading: heading + Math.PI / 2 }, f.folkScale, { y: 0, ls: 1 });
       if (f.rain && p.pose !== 'dance' && !p.kid) this.put(m.umbrellas, umbrellas++, { ...placed, colour: p.colour }, s, { y, roll: roll * 0.5, ls: 1 });
       if (p.balloon && balloons < MAX.balloons) {
@@ -626,10 +818,15 @@ export class SceneLayer implements CustomLayerInterface {
     for (let i = 0; i < scooterN; i++) {
       const sc = f.scooters[i];
       this.put(m.scooters, i, sc, f.carScale);
-      this.put(m.folk, folkN + i, { ...sc, colour: sc.colour }, f.folkScale * 0.85, { y: 0.35 * f.carScale, sy: 0.85 });
+      if (this.people) {
+        // Sitting astride, legs forward, a little back from the front of the scooter.
+        const k = f.folkScale * 0.85;
+        this.people.add(this.outfit({ look: (i * 0.618) % 1, colour: sc.colour }, true), this.compose(sc, k, { y: 0.62 * f.carScale - 0.5 * k, dx: -0.25 * f.carScale }), 0, 0, Mode.Sit);
+      } else this.put(m.folk, folkN + i, { ...sc, colour: sc.colour }, f.folkScale * 0.85, { y: 0.35 * f.carScale, sy: 0.85 });
     }
     this.finish(m.scooters, scooterN);
-    this.finish(m.folk, folkN + scooterN);
+    this.finish(m.folk, this.people ? 0 : folkN + scooterN);
+    this.people?.finish();
     this.finish(m.benches, benches);
     this.finish(m.umbrellas, umbrellas);
     this.finish(m.dogs, dogs);
@@ -736,6 +933,17 @@ export class SceneLayer implements CustomLayerInterface {
     // mainMatrix takes web-mercator 0…1 coordinates, which is what `base` produces.
     this.camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]).multiply(this.base);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+    const gl = this.renderer.getContext();
+    if (this.sun.castShadow) {
+      // MapLibre narrows the depth range for its layers; the shadow map needs all of it,
+      // or every depth in it lands metres closer to the sun than it is (and roofs stripe).
+      const range = gl.getParameter(gl.DEPTH_RANGE) as Float32Array;
+      gl.depthRange(0, 1);
+      this.renderer.resetState();
+      this.renderer.shadowMap.needsUpdate = true;
+      this.renderer.render(this.scene, this.shadowPass);
+      gl.depthRange(range[0], range[1]);
+    }
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
   }

@@ -166,6 +166,77 @@ const CASES = [
       return { caption: second.caption, fails };
     },
   },
+  // The model look (?look=model): painted figures, real sun shadows, and a café window seat with the
+  // controls on the sill. The mug is the timer, the menu card the rest; touch the town to get up, and sit back down.
+  {
+    name: 'model-window-seat',
+    look: 'model',
+    hash: 'new-york/west-village?t=13&d=6&w=clear',
+    min: { people: 100, buildings: 800 },
+    async extra(page) {
+      const fails = [];
+      const look = await page.evaluate(() => {
+        const { room, map, world } = window.__cozy;
+        const L = world.layer;
+        const drawn = L.people ? Object.values(L.people.drawn).reduce((a, n) => a + n, 0) : 0;
+        return { seated: room?.seated, dock: getComputedStyle(document.getElementById('dock')).display, padding: map.getPadding().bottom, figures: drawn, shadows: L.sun.castShadow, cafe: document.body.dataset.room };
+      });
+      if (!look.seated) fails.push('not seated at the window');
+      if (look.dock !== 'none') fails.push('the dock is showing');
+      if (look.padding < 60) fails.push(`the camera isn't framed to the glass (bottom padding ${look.padding})`);
+      if (look.figures < 20) fails.push(`only ${look.figures} painted figures drawn`);
+      if (!look.shadows) fails.push('no sun shadows by day');
+      if (look.cafe !== 'newyork') fails.push(`the café is "${look.cafe}"`);
+      const heading = () => page.evaluate(() => (!document.getElementById('pop').hidden ? document.querySelector('#pop h2')?.textContent : null));
+      await page.click('#room .mug');
+      if ((await heading()) !== 'Focus timer') fails.push('the mug did not open the timer');
+      await page.click('[data-timer="25"]');
+      await page.waitForTimeout(1200);
+      const brewing = await page.evaluate(() => document.querySelector('#room .mug').classList.contains('running'));
+      await page.evaluate(() => window.__cozy.finishTimer());
+      await page.waitForTimeout(600);
+      const done = await page.evaluate(() => ({ bell: document.querySelector('#room .bell').classList.contains('ring'), focus: document.body.classList.contains('focus'), rang: window.__cozy.bell.rang }));
+      if (!brewing) fails.push('the mug does not show the timer running');
+      if (!done.bell || done.rang !== 1) fails.push('the bell on the sill did not ring');
+      if (done.focus) fails.push('the sill did not come back when the timer was done');
+      await page.click('#room .menu');
+      if ((await heading()) !== 'Menu') fails.push('the menu card did not open');
+      await page.click('#pop [data-open="time"]');
+      if ((await heading()) !== 'Time of day') fails.push('the menu did not lead on to the time of day');
+      await page.keyboard.press('Escape');
+      const c = await page.evaluate(() => {
+        const r = document.querySelector('#room .pane').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      await page.mouse.move(c.x, c.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x + 140, c.y + 50, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(1200);
+      const up = await page.evaluate(() => ({ seated: window.__cozy.room.seated, seat: !document.getElementById('seat').hidden }));
+      if (up.seated || !up.seat) fails.push('dragging the town did not get up from the window');
+      await page.click('#seat');
+      await page.waitForTimeout(1500);
+      const back = await page.evaluate(() => ({ seated: window.__cozy.room.seated, padding: window.__cozy.map.getPadding().bottom }));
+      if (!back.seated || back.padding < 60) fails.push('"Back to my seat" did not sit back down');
+      return { ...look, fails };
+    },
+  },
+  {
+    name: 'model-chinatown-night',
+    look: 'model',
+    hash: 'singapore/chinatown?t=21&d=6&w=rain',
+    night: true,
+    min: { people: 100, buildings: 800 },
+    async extra(page) {
+      const r = await page.evaluate(() => ({ cafe: document.body.dataset.room, rain: getComputedStyle(document.getElementById('room')).getPropertyValue('--rain'), labels: window.__cozy.map.getStyle().layers.filter((l) => l.type === 'symbol' && window.__cozy.map.getLayoutProperty(l.id, 'visibility') !== 'none').length }));
+      const fails = [];
+      if (r.cafe !== 'singapore') fails.push(`the café is "${r.cafe}"`);
+      if (!(Number(r.rain) > 0)) fails.push('no rain on the glass');
+      if (r.labels) fails.push(`${r.labels} map label layers still showing`);
+      return { ...r, fails };
+    },
+  },
   // A link to New Year's Eve in Sydney: fireworks, and a crowd out to watch.
   {
     name: 'sydney-new-year-fireworks',
@@ -230,7 +301,7 @@ async function run(c) {
     if (m.type() === 'error' && !/429|open-meteo/i.test(`${m.text()} ${m.location()?.url ?? ''}`)) errors.push(`console: ${m.text().slice(0, 200)}`);
   });
   const t0 = Date.now();
-  await page.goto(`${BASE}?debug#${c.hash}`);
+  await page.goto(`${BASE}?debug${c.look ? `&look=${c.look}` : ''}#${c.hash}`);
   await page.click('#enter-quiet', { timeout: 30_000 });
   await page.waitForFunction(() => !document.getElementById('curtain')?.classList.contains('up'), null, { timeout: 60_000 });
   const loadMs = Date.now() - t0;

@@ -8,6 +8,11 @@ const rad = Math.PI / 180;
 
 /** Sun altitude above the horizon in degrees (negative at night). */
 export function sunAltitude(date: Date, lat: number, lng: number): number {
+  return sunPosition(date, lat, lng).altitude;
+}
+
+/** Where the sun is, in degrees: altitude above the horizon, and azimuth clockwise from north (90 east, 180 south). */
+export function sunPosition(date: Date, lat: number, lng: number): { altitude: number; azimuth: number } {
   const jd = date.getTime() / 86_400_000 + 2440587.5;
   const n = jd - 2451545.0;
   const L = (280.46 + 0.9856474 * n) % 360;
@@ -19,7 +24,9 @@ export function sunAltitude(date: Date, lat: number, lng: number): number {
   const gmst = (18.697374558 + 24.06570982441908 * n) % 24;
   const hourAngle = (gmst * 15 + lng) * rad - ra;
   const alt = Math.asin(Math.sin(lat * rad) * Math.sin(decl) + Math.cos(lat * rad) * Math.cos(decl) * Math.cos(hourAngle));
-  return alt / rad;
+  // Measured from south, westward; turned to clockwise from north.
+  const fromSouth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(lat * rad) - Math.tan(decl) * Math.cos(lat * rad));
+  return { altitude: alt / rad, azimuth: ((fromSouth / rad + 180) % 360 + 360) % 360 };
 }
 
 export type Phase = 'day' | 'golden' | 'dusk' | 'night';

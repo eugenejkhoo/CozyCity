@@ -1,0 +1,345 @@
+/*
+ * The Window: a café wall with the window cut out of it, a wooden frame, a
+ * curtain, and a sill with the controls on it. The town shows through the
+ * glass; everything here is drawn with CSS and small inline drawings.
+ */
+body.room {
+  /* Where the glass is: wall above and to the sides, the sill below. */
+  --top: 5.5vh;
+  --side: 4.5vw;
+  --sill: clamp(124px, 18vh, 172px);
+  --ledge: 46px;
+  --edge-w: 14px;
+  /* How big the things on the sill are drawn, and the height just above them (captions and cards go there). */
+  --k: 1;
+  --above: calc(var(--sill) + 104px * var(--k));
+  /* The café (each city has its own below). */
+  --wall-bg: #3b2a22;
+  --frame-c: #6e4c35;
+  --sill-top: #a4785a;
+  --sill-front: #5a3f2e;
+  --curtain: #b87352;
+  --curtain-deep: #8e5238;
+  --mug: #efe5d6;
+  --mug-rim: #f7efe3;
+  --mug-in: #d8cbb8;
+  --radio: #d6a064;
+  --card: #fbf3e3;
+}
+/* A kopitiam: green-painted shutters, wall tiles, a marble ledge and a red radio. */
+body[data-room='singapore'] {
+  --wall-bg: #2f4c45 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M0 .5H26M.5 0V26' stroke='%23ffffff' stroke-opacity='.08'/%3E%3C/svg%3E");
+  --frame-c: #4d7a62;
+  --sill-top: #e6e0d6;
+  --sill-front: #6b5442;
+  --curtain: #d9b25f;
+  --curtain-deep: #ad8a3e;
+  --mug: #f4f1ea;
+  --mug-rim: #fbf8f2;
+  --mug-in: #e2dccf;
+  --radio: #b8463c;
+}
+/* A kissaten: dark timber, a velvet curtain. */
+body[data-room='tokyo'] {
+  --wall-bg: #2e221c repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 2px, transparent 2px 11px);
+  --frame-c: #4a3326;
+  --sill-top: #75503a;
+  --sill-front: #3f2b20;
+  --curtain: #8a3a30;
+  --curtain-deep: #5e231d;
+  --mug: #ede4d8;
+  --mug-rim: #f6efe6;
+  --mug-in: #d9cdbd;
+  --radio: #9a7550;
+}
+/* A terrace café: sage walls, a white-painted sash, linen. */
+body[data-room='sydney'] {
+  --wall-bg: #5f6d5c;
+  --frame-c: #ece5d9;
+  --sill-top: #e4dacb;
+  --sill-front: #b4a690;
+  --curtain: #e3cba9;
+  --curtain-deep: #c4a782;
+  --mug: #d5e4df;
+  --mug-rim: #e6f0ec;
+  --mug-in: #c3d4ce;
+  --radio: #df8a5a;
+}
+/* A Village café: exposed brick, a dark green frame, a red curtain. */
+body[data-room='newyork'] {
+  --wall-bg: #7a3e30 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='44'%3E%3Cpath d='M0 1H52M0 23H52M1 1V23M27 23V45' stroke='%235a2b21' stroke-width='2.5' fill='none'/%3E%3C/svg%3E");
+  --frame-c: #2f3d35;
+  --sill-top: #8a6448;
+  --sill-front: #4f3627;
+  --curtain: #a7473b;
+  --curtain-deep: #7a3029;
+  --radio: #c9a46a;
+}
+/* A Shanghai salon: plum walls, teak, a jade curtain. */
+body[data-room='shanghai'] {
+  --wall-bg: #3d3341 repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 3px, transparent 3px 40px);
+  --frame-c: #5b3b2a;
+  --sill-top: #8b6446;
+  --sill-front: #4a3224;
+  --curtain: #4f7464;
+  --curtain-deep: #37574a;
+  --radio: #7a5640;
+}
+
+#room { position: fixed; inset: 0; pointer-events: none; transition: opacity 0.7s, transform 0.9s; }
+body.room:not(.seated) #room { opacity: 0; transform: scale(1.06); }
+body.room:not(.seated) #room * { pointer-events: none !important; }
+
+/* The wall, with the window cut out of it. */
+#room .wall {
+  position: absolute;
+  inset: 0;
+  padding: var(--top) var(--side) var(--sill);
+  background: var(--wall-bg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+#room .pane { position: absolute; top: var(--top); left: var(--side); right: var(--side); bottom: var(--sill); overflow: hidden; }
+#room .glass-shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 16%, rgba(255, 255, 255, 0.07) 21%, transparent 29%, transparent 57%, rgba(255, 255, 255, 0.05) 60%, transparent 65%);
+}
+#room .frame {
+  position: absolute;
+  top: calc(var(--top) - 4px);
+  left: calc(var(--side) - 4px);
+  right: calc(var(--side) - 4px);
+  bottom: calc(var(--sill) - 4px);
+  border: var(--edge-w) solid var(--frame-c);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.14), inset 0 12px 26px rgba(0, 0, 0, 0.22), 0 0 0 3px rgba(0, 0, 0, 0.12);
+}
+/* A transom bar near the top and one upright, off to the side (people walk in the middle). */
+#room .frame::before { content: ''; position: absolute; left: 0; right: 0; top: 20%; height: 10px; background: var(--frame-c); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.12); }
+#room .frame::after { content: ''; position: absolute; top: 0; bottom: 0; left: 70%; width: 10px; background: var(--frame-c); box-shadow: 3px 0 0 rgba(0, 0, 0, 0.12); }
+#room .rod { position: absolute; top: calc(var(--top) - 24px); left: calc(var(--side) - 36px); right: calc(var(--side) - 36px); height: 9px; border-radius: 5px; background: #3a2a20; }
+
+#room .curtain {
+  position: absolute;
+  top: calc(var(--top) - 22px);
+  left: calc(var(--side) - 34px);
+  bottom: calc(var(--sill) - var(--ledge) * 0.4);
+  width: 15vw;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+  filter: drop-shadow(6px 0 12px rgba(0, 0, 0, 0.28));
+  transition: width 0.9s ease-in-out;
+}
+#room .curtain svg { display: block; width: 100%; height: 100%; }
+body.focus #room .curtain { width: 21vw; }
+
+/* The sill: a ledge to stand things on, and the front of it below. */
+#room .sill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--sill);
+  background: linear-gradient(var(--sill-front), color-mix(in srgb, var(--sill-front) 78%, #000));
+  /* The ledge overhangs the front a little. */
+  box-shadow: inset 0 calc(var(--ledge) + 12px) 14px -12px rgba(0, 0, 0, 0.4);
+}
+#room .ledge {
+  position: absolute;
+  left: calc(var(--side) - 46px);
+  right: calc(var(--side) - 46px);
+  top: -2px;
+  height: var(--ledge);
+  background: linear-gradient(var(--sill-top), color-mix(in srgb, var(--sill-top) 78%, #000));
+  clip-path: polygon(2.5% 0, 97.5% 0, 100% 100%, 0 100%);
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, 0.12);
+}
+#room .ledge::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.16); }
+
+/* A lamp somewhere in the café: warm light on the wall and sill after dark. */
+#room .lamp { position: absolute; inset: 0; background: radial-gradient(ellipse at 10% 100%, rgba(255, 190, 120, 0.3), transparent 62%); opacity: 0; transition: opacity 3s; }
+body.night #room .lamp { opacity: 1; }
+body.night #room .wall, body.night #room .sill, body.night #room .rod { filter: brightness(0.7); }
+body.night #room .curtain { filter: brightness(0.72) drop-shadow(6px 0 12px rgba(0, 0, 0, 0.28)); }
+body.night #room .things { filter: brightness(0.9); }
+
+/* The things on the sill. */
+#room .things {
+  position: absolute;
+  left: calc(var(--side) + 11vw);
+  right: calc(var(--side) + 6px);
+  bottom: calc(var(--sill) - var(--ledge) * 0.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  transition: opacity 0.6s;
+}
+#room .things > * { pointer-events: auto; flex: none; }
+#room button.thing { position: relative; padding: 0; border: 0; background: none; cursor: pointer; transition: transform 0.25s; }
+#room button.thing:hover { transform: translateY(-3px); }
+#room .thing svg, #room .plant svg { display: block; overflow: visible; }
+#room .plant svg { width: calc(104px * var(--k)); }
+#room .mug svg { width: calc(92px * var(--k)); }
+#room .radio svg { width: calc(160px * var(--k)); }
+#room .menu svg { width: calc(86px * var(--k)); }
+#room .bell svg { width: calc(72px * var(--k)); }
+#room .shade { fill: #000; opacity: 0.22; }
+/* What each thing does, on hover or keyboard focus. */
+#room button.thing::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(30, 22, 18, 0.8);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#room button.thing:hover::after, #room button.thing:focus-visible::after { opacity: 1; }
+#room button.curtain::after { bottom: 55%; left: 55%; }
+
+/* The mug: the coffee goes down as the timer runs, and it steams while it does. */
+#room .mug .coffee, #room .mug .crema { transform: translateY(calc(var(--drunk, 0) * 10px)); transition: transform 1s; }
+#room .mug .steam path { stroke: #fff; stroke-opacity: 0.55; stroke-width: 4; fill: none; stroke-linecap: round; opacity: 0; }
+#room .mug.running .steam path { animation: steam 3.4s ease-in-out infinite; }
+#room .mug.running .steam path + path { animation-delay: 1.7s; }
+@keyframes steam {
+  0% { opacity: 0; transform: translateY(6px); }
+  40% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+#room .radio .dial { fill: #f4e7cf; transition: fill 0.6s; }
+#room .radio.on .dial { fill: #ffd98a; filter: drop-shadow(0 0 5px #ffc76a); }
+#room .bell .dome { transform-box: fill-box; transform-origin: 50% 100%; }
+#room .bell.ring .dome { animation: wobble 0.5s ease-in-out 6; }
+@keyframes wobble {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-9deg); }
+  75% { transform: rotate(9deg); }
+}
+
+/* Focus: the curtain draws in a little and the sill clears (the mug stays: it's the timer). */
+body.focus #room .things > :not(.mug) { opacity: 0; pointer-events: none; }
+
+/* Rain on the glass. */
+#room .rain { position: absolute; inset: 0; opacity: var(--rain, 0); transition: opacity 3s; }
+#room .rain i {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.75), rgba(220, 230, 255, 0.2) 45%, rgba(200, 210, 240, 0.08) 72%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
+}
+#room .rain b { position: absolute; width: 5px; height: 7px; border-radius: 50%; background: rgba(232, 238, 255, 0.6); animation: run linear infinite; }
+#room .rain b::before { content: ''; position: absolute; left: 1.5px; bottom: 6px; width: 2px; height: 46px; background: linear-gradient(transparent, rgba(232, 238, 255, 0.28)); }
+@keyframes run {
+  0% { transform: translateY(0); opacity: 0; }
+  10%, 85% { opacity: 1; }
+  100% { transform: translateY(55vh); opacity: 0; }
+}
+
+/* The place card is a note on the sill. */
+body.room #info {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  margin-bottom: calc(6px * var(--k));
+  padding: 10px 16px 12px;
+  min-width: 0;
+  background: var(--card);
+  border: 0;
+  border-radius: 3px;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08), 0 12px 22px rgba(0, 0, 0, 0.28);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: rotate(-1.5deg);
+  cursor: pointer;
+  --ink: #3b2c25;
+  --mute: #7d6a5d;
+  --accent: #c0583c;
+  --edge: rgba(59, 44, 37, 0.2);
+  color: var(--ink);
+}
+body.room #info:hover { transform: rotate(-1.5deg) translateY(-2px); }
+body.room #timer-ring { display: none !important; }
+body.room #dock { display: none; }
+body.room #vignette { background: radial-gradient(ellipse at center, transparent 60%, rgba(60, 40, 30, 0.14) 100%); }
+
+/* Panels open as a printed card above the sill. */
+body.seated #pop {
+  right: calc(var(--side) + 16px);
+  bottom: var(--above);
+  max-height: calc(100vh - var(--above) - var(--top) - 24px);
+  background: var(--card);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  --ink: #3b2c25;
+  --mute: #7d6a5d;
+  --accent: #c0583c;
+  --edge: rgba(59, 44, 37, 0.18);
+  color: var(--ink);
+}
+body.seated.following #pop { bottom: calc(var(--above) + 58px); max-height: calc(100vh - var(--above) - var(--top) - 82px); }
+body.seated #pop .chip { background: rgba(59, 44, 37, 0.05); }
+body.seated #pop .chip[aria-pressed='true'] { background: var(--accent); }
+
+/* Captions, like film subtitles, low in the window. */
+body.seated #follow, body.seated #toast {
+  top: auto;
+  bottom: var(--above);
+  background: rgba(28, 20, 18, 0.62);
+  color: #fff;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+body.seated #follow { font-size: 16px; }
+body.seated #follow-stop { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.25); color: #fff; min-height: 30px; }
+body.seated #toast { transform: translate(-50%, 10px); }
+body.seated #toast.show { transform: translate(-50%, 0); }
+body.seated.following #toast { top: auto; bottom: calc(var(--above) + 54px); }
+
+/* Up and about: just the town, and a way back to the seat. */
+#seat { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); padding: 10px 16px; font-weight: 800; cursor: pointer; }
+#seat[hidden] { display: none; }
+body.room .maplibregl-ctrl-bottom-right { bottom: 66px; }
+/* OpenStreetMap's credit stays in view: in the top corner of the glass, clear of the sill. */
+body.seated .maplibregl-ctrl-bottom-right { top: calc(var(--top) + var(--edge-w) + 4px); bottom: auto; right: calc(var(--side) + var(--edge-w) + 4px); }
+
+@media (max-width: 1100px) {
+  body.room { --k: 0.8; }
+}
+/* Phones: no walls, just a strip of sill along the bottom. */
+@media (max-width: 640px) {
+  body.room { --top: 0px; --side: 0px; --sill: 112px; --ledge: 26px; --edge-w: 8px; --k: 0.56; }
+  #room .frame::before, #room .frame::after, #room .rod, #room .plant, #room .bell { display: none; }
+  /* A short café curtain tied up in the corner. */
+  #room .curtain { top: 0; left: -14px; bottom: 58%; width: 13vw; }
+  body.focus #room .curtain { width: 19vw; }
+  #room .things { left: 8px; right: 8px; gap: 6px; }
+  body.room #info { padding: 6px 10px 8px; max-width: 38vw; }
+  body.room #info b { font-size: 15px; }
+  body.room #city, body.room #sky { display: none; }
+  body.room #clock { font-size: 12px; }
+  #room button.thing::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #room, #room * { animation: none !important; transition: none !important; }
+}

@@ -8,11 +8,13 @@ import type { Moment } from './life/schedule.ts';
 import { applyPalette, createMap, prepareStyle } from './map.ts';
 import { Notes } from './notes.ts';
 import { metres } from './sim.ts';
-import { darkness, sunAltitude } from './sky.ts';
+import { darkness, sunPosition } from './sky.ts';
 import { Follower } from './ui/follow.ts';
 import { setupInstall } from './ui/install.ts';
 import { Bell } from './ui/bell.ts';
 import { Drift } from './ui/drift.ts';
+import { MODEL } from './look.ts';
+import { Room, SIT_AFTER } from './ui/room.ts';
 import { FocusTimer, LENGTHS, ring } from './ui/timer.ts';
 import { Toasts } from './ui/toast.ts';
 import { FALLBACK, fetchWeather, PRESET_WEATHER, type Weather } from './weather.ts';
@@ -132,8 +134,11 @@ const say = (text: string) => toasts.show(text);
 const focused = () => document.body.classList.contains('focus');
 const follower = new Follower(map, world, () => shownHour(), say, () => closePanel(), () => drifting);
 const drift = new Drift(follower, world, map);
+/** The model look's café window seat, with the controls on the sill (null in the classic look). */
+const room = MODEL ? new Room(map, $('glow')) : null;
+room?.setTheme(city.theme);
 // Development (or ?debug in the address, for the automated checks): poke at the world from the console.
-const hooks: Record<string, unknown> = { map, world, follower, drift };
+const hooks: Record<string, unknown> = { map, world, follower, drift, room };
 if (debug) Object.assign(window, { __cozy: hooks });
 
 /** The view goes soft at the far and near edges (tilt-shift), more the more it's tilted. */
@@ -175,6 +180,7 @@ async function enterArea(c: City, a: Area, fade = true): Promise<void> {
   follower.follow(null);
   city = c;
   area = a;
+  room?.setTheme(c.theme);
   loading = true;
   save();
   renderInfo();
@@ -247,8 +253,11 @@ function instant(): Date {
 }
 
 let paletteSnow = 0;
+/** Where the sun is for the moment shown (the model look's shadows follow it). */
+let sun = { altitude: 45, azimuth: 160 };
 function updateSky(force = false): void {
-  const d = Math.round(darkness(sunAltitude(instant(), area.lat, area.lng)) * 100) / 100;
+  sun = sunPosition(instant(), area.lat, area.lng);
+  const d = Math.round(darkness(sun.altitude) * 100) / 100;
   if (!force && Math.abs(d - dark) < 0.01) return;
   dark = d;
   paletteSnow = Math.max(0, world.snow);
@@ -297,7 +306,7 @@ let lastSlow = 0;
 let lastInput = performance.now();
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, () => (lastInput = performance.now()), { passive: true });
 // Adaptive quality: if frames are slow while someone's watching, render fewer pixels.
-const perf = { frames: 0, since: performance.now(), lowered: false, lowfx: false };
+const perf = { frames: 0, since: performance.now(), lowered: false, lowfx: false, shadowless: false };
 /** When the current neighbourhood finished setting up. */
 let loadedAt = Infinity;
 const settled = (now: number) => entered && !loading && now - loadedAt > 6000;
@@ -329,7 +338,7 @@ function frame(now: number): void {
   const precipitation = w.mood === 'snow' ? 'snow' : ['rain', 'drizzle', 'storm'].includes(w.mood) ? 'rain' : 'none';
   // The drift camera picks who to watch; with nobody about, the view slowly turns instead.
   if (drifting && entered && !loading && !drift.frame(now) && !follower.person && !map.isMoving()) map.setBearing(map.getBearing() + dt * 1.2);
-  world.frame(dt, { dark: Math.max(0, dark), precipitation, intensity: w.intensity, moment: moment(), pace: lapse ? LAPSE_PACE : 1, date: shownDate() });
+  world.frame(dt, { dark: Math.max(0, dark), sun, precipitation, intensity: w.intensity, moment: moment(), pace: lapse ? LAPSE_PACE : 1, date: shownDate() });
   // Booms, a moment after each burst (sound is slower than light), panned to where it is on screen.
   for (const b of world.takeBangs()) {
     const s = map.project([b.lng, b.lat]);
@@ -339,19 +348,23 @@ function frame(now: number): void {
   }
   if (Math.abs(Math.max(0, world.snow) - paletteSnow) > 0.03) updateSky(true);
   follower.frame(dt, now);
+  room?.frame(dt);
 
   perf.frames++;
   if (now - perf.since > 4000) {
     const fps = (perf.frames * 1000) / (now - perf.since);
     // Only once the neighbourhood has settled (setting one up is always slow).
     if (!idle && settled(now) && document.hasFocus() && fps < 28) {
-      // First the soft edges go, then the extra pixels.
+      // First the soft edges go, then the extra pixels, then (in the model look) the shadows.
       if (!perf.lowfx) {
         perf.lowfx = true;
         document.body.classList.add('lowfx');
       } else if (!perf.lowered && devicePixelRatio > 1) {
         perf.lowered = true;
         map.setPixelRatio(1);
+      } else if (!perf.shadowless) {
+        perf.shadowless = true;
+        world.layer.setShadows(false);
       }
     }
     perf.frames = 0;
@@ -365,6 +378,12 @@ function frame(now: number): void {
     $('tint').style.background =
       precipitation === 'rain' ? `rgba(140, 150, 210, ${0.03 + w.intensity * 0.06})` : w.mood === 'fog' ? 'rgba(240,240,245,0.25)' : 'transparent';
     sound.setScene({ kind: precipitation, intensity: w.intensity }, Math.max(0, dark), world.view, world.accents);
+    if (room) {
+      room.weather(precipitation, w.intensity);
+      room.setSound(sound.running);
+      // Left alone for a while: back to your seat at the window.
+      if (!room.seated && now - lastInput > SIT_AFTER) room.sit(true);
+    }
     follower.render();
     if (!loading) {
       tellNotes(now, precipitation);
@@ -385,7 +404,7 @@ function enter(withSound: boolean): void {
   // A timer carried on from last time: this click lets its bell ring.
   if (timer.running) bell.prime();
   entered = true;
-  $<HTMLButtonElement>('dock').querySelector('button')?.focus();
+  (room?.el ?? $('dock')).querySelector<HTMLButtonElement>('button[data-panel]')?.focus();
 }
 $('enter-sound').addEventListener('click', () => enter(true));
 $('enter-quiet').addEventListener('click', () => enter(false));
@@ -431,13 +450,20 @@ function renderPanel(name: string): void {
       <div class="chips">${LENGTHS.map((m) => chip(`${m} min`, r?.minutes === m, `data-timer="${m}"`)).join('')}${r ? chip('Stop', false, 'data-timer="stop"') : ''}</div>
       <div class="chips" style="margin-top:12px">${chip('Hide the controls while it runs', timerFocus, 'data-timer-focus="toggle"')}</div>
       <p class="note">A soft chime and a warm glow when it's done, even with the sound off. That's all: no streaks, no totals.</p>`;
+  } else if (name === 'menu') {
+    // The café's menu card: everything that isn't on the sill.
+    const installable = !$('install').hidden;
+    pop.innerHTML = `<h2>Menu</h2>
+      <div class="chips">${chip('Places', false, 'data-open="places"', 'Take another seat')}${chip('Weather', false, 'data-open="weather"', currentWeather().text)}${chip('Time of day', false, 'data-open="time"', clockText(shownHour()))}</div>
+      <div class="chips" style="margin-top:12px">${chip(drifting ? 'Drifting' : 'Drift', drifting, 'data-drift="toggle"', 'Your eyes wander from person to person')}${installable ? chip('Install', false, 'data-install="go"', 'Keep Cozy City as an app') : ''}</div>
+      <p class="note">The mug is your focus timer, the radio is the sound, and the curtain leaves just the town. Touch the town to get up and look around; leave it a while and you're back in your seat.</p>`;
   }
 }
 
 function closePanel(): void {
   pop.hidden = true;
   openPanel = null;
-  document.querySelectorAll('#dock [data-panel]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  document.querySelectorAll('[data-panel]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
 }
 
 function toggle(name: string, btn: HTMLElement): void {
@@ -455,11 +481,54 @@ $('dock').addEventListener('click', (e) => {
   if (btn?.dataset.panel) toggle(btn.dataset.panel, btn);
 });
 
+/* ---------- the window seat (the model look) ---------- */
+
+if (room) {
+  // The things on the sill open the panels; the curtain is focus mode.
+  room.el.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (btn?.dataset.panel) toggle(btn.dataset.panel, btn);
+    else if (btn?.classList.contains('curtain')) setFocus(!focused());
+  });
+  // The note on the sill (where you are) is where you choose another seat.
+  const note = $('info');
+  note.tabIndex = 0;
+  note.title = 'Take another seat';
+  note.addEventListener('click', (e) => {
+    if (!(e.target as HTMLElement).closest('button')) toggle('places', note);
+  });
+  note.addEventListener('keydown', (e) => {
+    if (e.target === note && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      toggle('places', note);
+    }
+  });
+  // Touch the town and you get up from the window; the seat button sits you back down.
+  const standUp = (e: { originalEvent?: unknown }) => {
+    if (room.seated && e.originalEvent) {
+      closePanel();
+      room.sit(false);
+    }
+  };
+  for (const ev of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart'] as const) map.on(ev, standUp);
+  room.seat.addEventListener('click', () => room.sit(true));
+}
+
 pop.addEventListener('click', async (e) => {
   const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!t) return;
   const d = t.dataset;
-  if (d.area) {
+  if (d.open) {
+    toggle(d.open, room?.el.querySelector('[data-panel="menu"]') ?? t);
+    return;
+  }
+  if (d.install) {
+    closePanel();
+    $('install').click();
+    return;
+  }
+  if (d.drift) setDrift(!drifting);
+  else if (d.area) {
     const next = findArea(d.city, d.area);
     if (next.area.id !== area.id || next.city.id !== city.id) {
       closePanel();
@@ -596,6 +665,7 @@ addEventListener('keydown', (e) => {
     if (focused()) setFocus(false);
     else if (!pop.hidden) closePanel();
     else if (follower.person) stopFollowing();
+    else if (room && !room.seated) room.sit(true);
   }
 });
 
@@ -609,6 +679,7 @@ glowEl.addEventListener('animationend', () => glowEl.classList.remove('show'));
 const timer = new FocusTimer((minutes) => {
   // Done: a soft bell (even with the sound off), a warm glow at the edges, the controls back.
   bell.ring();
+  room?.ring();
   glowEl.classList.remove('show');
   void glowEl.offsetWidth;
   glowEl.classList.add('show');
@@ -622,6 +693,7 @@ function tickTimer(): void {
   timer.tick();
   const p = timer.progress;
   timerRing.hidden = p === null;
+  room?.setTimer(p);
   if (p !== null) {
     timerRing.innerHTML = ring(p);
     timerRing.title = `Focus timer: ${timer.minutesLeft} min left`;

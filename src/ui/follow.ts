@@ -7,15 +7,23 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { caption } from '../life/captions.ts';
 import type { Person } from '../life/crowd.ts';
+import { MODEL } from '../look.ts';
 import { metresPerPixel } from '../render.ts';
 import { metres } from '../sim.ts';
 import type { World } from '../world.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 
-/** Close enough to see faces, tilted enough to see the street ahead. */
-const TAPPED = { zoom: 19.2, pitch: 48 };
-export const DRIFT = { zoom: 19.5, pitch: 52 };
+/**
+ * Close enough to see faces, tilted enough to see the street ahead. In the
+ * model look you're at a café window across the street, so the camera comes
+ * down nearer their eye level: closer, and looking along the street more than
+ * down onto the roofs.
+ */
+const TAPPED = MODEL ? { zoom: 20, pitch: 62 } : { zoom: 19.2, pitch: 48 };
+export const DRIFT = MODEL ? { zoom: 20, pitch: 64 } : { zoom: 19.5, pitch: 52 };
+/** As close as following goes on its own (you can zoom in further yourself). */
+const CLOSEST = MODEL ? 20.6 : 20;
 
 export interface FollowOptions {
   /** Chosen by the drift camera rather than tapped. */
@@ -48,6 +56,9 @@ export function viewAt(lat: number, zoom: number, pitch: number, screenHeight: n
   return { back: d * Math.sin(p), up: d * Math.cos(p) };
 }
 
+/** While drifting in the model look, how much more steeply (degrees) to try looking down when roofs hide them. */
+const STEEPER = MODEL ? [6, 12, 18] : [];
+
 /** Which ways round to try when a building is in the way (degrees from looking where they're going). */
 const SWINGS = [35, -35, 70, -70, 110, -110, 150, -150, 180];
 
@@ -62,6 +73,10 @@ export class Follower {
   private checkAt = 0;
   /** Since when no way round could see them (0 = they can be seen). */
   private hiddenSince = 0;
+  /** While drifting: the tilt that can see them (steeper than usual when roofs are in the way). */
+  private tilt: number = DRIFT.pitch;
+  /** Since when the usual tilt could see them again (to go back to it only once it's lasted). */
+  private clearSince = 0;
 
   constructor(
     private map: MlMap,
@@ -82,6 +97,8 @@ export class Follower {
     this.aim = 0;
     this.checkAt = 0;
     this.hiddenSince = 0;
+    this.tilt = DRIFT.pitch;
+    this.clearSince = 0;
     const at = p ? this.world.whereIs(p) : null;
     if (at && glide) {
       const c = this.map.getCenter();
@@ -93,7 +110,7 @@ export class Follower {
         zoom,
         pitch: this.map.getPitch(),
         // Your zoom stands if it's already close; otherwise in to the usual distance.
-        toZoom: zoom >= target.zoom - 0.4 && zoom <= 20 ? zoom : target.zoom,
+        toZoom: zoom >= target.zoom - 0.4 && zoom <= CLOSEST ? zoom : target.zoom,
         secs: Math.min(6, Math.max(3, away / 30)),
         dip: Math.min(0.45, away / 300),
       };
@@ -144,12 +161,37 @@ export class Follower {
     const ahead = 90 - (at.heading * 180) / Math.PI;
     if (now >= this.checkAt) {
       this.checkAt = now + 400;
-      const view = viewAt(at.lat, this.glide?.toZoom ?? this.map.getZoom(), this.map.getPitch(), this.map.getCanvas().clientHeight);
-      const aim = [0, this.aim, ...SWINGS].find((o) => this.world.seen(at, ahead + o, view));
-      if (aim === undefined) this.hiddenSince ||= now;
-      else {
-        this.aim = aim;
-        this.hiddenSince = 0;
+      const zoom = this.glide?.toZoom ?? this.map.getZoom();
+      const h = this.map.getCanvas().clientHeight;
+      const aimAt = (pitch: number) => {
+        const view = viewAt(at.lat, zoom, pitch, h);
+        return [0, this.aim, ...SWINGS].find((o) => this.world.seen(at, ahead + o, view));
+      };
+      if (this.auto) {
+        // Drifting: from the usual tilt if any way round can see them, otherwise looking a little
+        // more steeply down over the roofs (narrow lanes), and back once the usual tilt has been clear a while.
+        const usual = aimAt(target.pitch);
+        this.clearSince = usual === undefined ? 0 : this.clearSince || now;
+        const back = usual !== undefined && (this.tilt === target.pitch || now - this.clearSince > 3000);
+        let found: { aim: number; tilt: number } | undefined = back ? { aim: usual, tilt: target.pitch } : undefined;
+        for (const tilt of [this.tilt, ...STEEPER.map((d) => Math.max(this.map.getMinPitch(), target.pitch - d))]) {
+          if (found) break;
+          const aim = aimAt(tilt);
+          if (aim !== undefined) found = { aim, tilt };
+        }
+        if (!found) this.hiddenSince ||= now;
+        else {
+          this.aim = found.aim;
+          this.tilt = found.tilt;
+          this.hiddenSince = 0;
+        }
+      } else {
+        const aim = aimAt(this.map.getPitch());
+        if (aim === undefined) this.hiddenSince ||= now;
+        else {
+          this.aim = aim;
+          this.hiddenSince = 0;
+        }
       }
     }
     const want = ahead + this.aim;
@@ -172,12 +214,16 @@ export class Follower {
     }
     const k = 1 - Math.exp(-dt * 3);
     // Ease in close for the first couple of seconds; after that the zoom is yours.
+    // (While drifting, the tilt keeps following what can see them, slowly.)
     const easing = now - this.since < 2500;
     const zoom = this.map.getZoom();
+    const pitch = this.map.getPitch();
+    const tilt = this.auto ? this.tilt : target.pitch;
     this.map.jumpTo({
       center: [c.lng + (at.lng - c.lng) * k, c.lat + (at.lat - c.lat) * k],
       bearing,
-      ...(easing ? { zoom: zoom + (Math.max(target.zoom, Math.min(zoom, 20)) - zoom) * k, pitch: this.map.getPitch() + (target.pitch - this.map.getPitch()) * k } : {}),
+      ...(easing ? { zoom: zoom + (Math.max(target.zoom, Math.min(zoom, CLOSEST)) - zoom) * k } : {}),
+      ...(easing || this.auto ? { pitch: pitch + (tilt - pitch) * (easing ? k : 1 - Math.exp(-dt * 0.8)) } : {}),
     });
   }
 }

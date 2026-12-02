@@ -96,9 +96,25 @@ function rain(): string {
   return out;
 }
 
+/** Snow outside the glass: big soft flakes drifting past (frost and a little drift are CSS). */
+function snow(): string {
+  let out = '';
+  let s = 11;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 44; i++) {
+    const d = 3 + r() * r() * 7;
+    out += `<i style="left:${(r() * 100).toFixed(1)}%;width:${d.toFixed(1)}px;height:${d.toFixed(1)}px;--sway:${(r() * 60 - 30).toFixed(0)}px;animation-duration:${(9 + r() * 12).toFixed(1)}s;animation-delay:-${(r() * 21).toFixed(1)}s"></i>`;
+  }
+  return out;
+}
+
 export class Room {
+  /** How far below the middle of the glass the person you're watching sits (a share of its height, doubled). */
+  static lift = 0.24;
   readonly el: HTMLElement;
   readonly seat: HTMLButtonElement;
+  /** The note on the sill (where you are): a button laid under its text, so the text stays a live region. */
+  readonly note: HTMLButtonElement;
   seated = true;
   private pane: HTMLElement;
   private mug: HTMLElement;
@@ -115,7 +131,7 @@ export class Room {
     this.el.id = 'room';
     this.el.innerHTML = `
       <div class="wall"></div>
-      <div class="pane"><div class="glass-shine"></div><div class="rain">${rain()}</div></div>
+      <div class="pane"><div class="glass-shine"></div><div class="rain">${rain()}</div><div class="snow">${snow()}</div></div>
       <div class="frame"></div>
       <div class="rod"></div>
       <button class="curtain thing" data-label="Curtain: just the town" aria-label="Draw the curtain (just the town)">${CURTAIN}</button>
@@ -138,8 +154,16 @@ export class Room {
     this.seat.textContent = 'Back to my seat';
     this.seat.hidden = true;
     document.body.appendChild(this.seat);
-    // The place card is the note on the sill.
-    this.el.querySelector('.note-slot')!.replaceWith(document.getElementById('info')!);
+    // The place card is the note on the sill; tapping it is choosing another seat.
+    const info = document.getElementById('info')!;
+    this.el.querySelector('.note-slot')!.replaceWith(info);
+    this.note = document.createElement('button');
+    this.note.className = 'note-open';
+    this.note.title = 'Take another seat';
+    this.note.setAttribute('aria-label', 'Take another seat (choose a place)');
+    info.prepend(this.note);
+    // Captions and cards sit just above the tallest thing on the sill (the note grows with a festival line).
+    new ResizeObserver(() => this.clearSill()).observe(info);
     addEventListener('resize', () => this.measure());
     this.measure();
     this.padding = { ...this.target };
@@ -170,9 +194,11 @@ export class Room {
     this.el.querySelector('.radio')!.classList.toggle('on', on);
   }
 
-  /** Rain on the glass. */
+  /** Rain on the glass, or snow drifting past and frost in the corners. */
   weather(kind: 'none' | 'rain' | 'snow', intensity: number): void {
-    this.el.style.setProperty('--rain', kind === 'rain' ? String(0.45 + Math.min(1, intensity) * 0.55) : '0');
+    const k = String(0.45 + Math.min(1, intensity) * 0.55);
+    this.el.style.setProperty('--rain', kind === 'rain' ? k : '0');
+    this.el.style.setProperty('--snow', kind === 'snow' ? k : '0');
   }
 
   /** The timer is done: the bell on the sill gives a little wobble. */
@@ -196,14 +222,25 @@ export class Room {
     if (moved) this.map.setPadding(this.padding);
   }
 
-  /** Where the glass is: the camera centres on the middle of it. */
-  private measure(): void {
+  /** How high the things on the sill reach: captions and cards go above that. */
+  private clearSill(): void {
+    const things = this.el.querySelector<HTMLElement>('.things')!;
+    let top = Infinity;
+    for (const c of things.children) top = Math.min(top, things.offsetTop + (c as HTMLElement).offsetTop);
+    if (top < Infinity) document.body.style.setProperty('--above', `${Math.round(innerHeight - top + 12)}px`);
+  }
+
+  /** Where the glass is: the camera centres a little below the middle of it. */
+  measure(): void {
+    this.clearSill();
     if (!this.seated) {
       this.target = { top: 0, bottom: 0, left: 0, right: 0 };
       return;
     }
     // Layout offsets, not the on-screen box: the room may be part way through scaling back in.
+    // Whoever you're watching sits a little below the middle of the glass, with the street ahead of them above.
     const p = this.pane;
-    this.target = { top: p.offsetTop, bottom: innerHeight - p.offsetTop - p.offsetHeight, left: p.offsetLeft, right: innerWidth - p.offsetLeft - p.offsetWidth };
+    const lift = Math.round(p.offsetHeight * Room.lift);
+    this.target = { top: p.offsetTop + lift, bottom: innerHeight - p.offsetTop - p.offsetHeight, left: p.offsetLeft, right: innerWidth - p.offsetLeft - p.offsetWidth };
   }
 }

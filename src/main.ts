@@ -9,7 +9,7 @@ import { applyPalette, createMap, prepareStyle } from './map.ts';
 import { Notes } from './notes.ts';
 import { metres } from './sim.ts';
 import { darkness, sunPosition } from './sky.ts';
-import { Follower } from './ui/follow.ts';
+import { DRIFT, Follower } from './ui/follow.ts';
 import { setupInstall } from './ui/install.ts';
 import { Bell } from './ui/bell.ts';
 import { Drift } from './ui/drift.ts';
@@ -138,7 +138,7 @@ const drift = new Drift(follower, world, map);
 const room = MODEL ? new Room(map, $('glow')) : null;
 room?.setTheme(city.theme);
 // Development (or ?debug in the address, for the automated checks): poke at the world from the console.
-const hooks: Record<string, unknown> = { map, world, follower, drift, room };
+const hooks: Record<string, unknown> = { map, world, follower, drift, room, DRIFT };
 if (debug) Object.assign(window, { __cozy: hooks });
 
 /** The view goes soft at the far and near edges (tilt-shift), more the more it's tilted. */
@@ -491,18 +491,7 @@ if (room) {
     else if (btn?.classList.contains('curtain')) setFocus(!focused());
   });
   // The note on the sill (where you are) is where you choose another seat.
-  const note = $('info');
-  note.tabIndex = 0;
-  note.title = 'Take another seat';
-  note.addEventListener('click', (e) => {
-    if (!(e.target as HTMLElement).closest('button')) toggle('places', note);
-  });
-  note.addEventListener('keydown', (e) => {
-    if (e.target === note && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault();
-      toggle('places', note);
-    }
-  });
+  room.note.addEventListener('click', () => toggle('places', room.note));
   // Touch the town and you get up from the window; the seat button sits you back down.
   const standUp = (e: { originalEvent?: unknown }) => {
     if (room.seated && e.originalEvent) {

@@ -18,7 +18,7 @@ import { bridgeTower, chain, landmarkGeometry } from './landmarks.ts';
 import { STRIPE } from '../culture/crossings.ts';
 import { MATERIALS, MODEL } from '../look.ts';
 import { mix } from '../palette.ts';
-import { Mode, outfitFor, People, type Outfit } from './people.ts';
+import { Mode, outfitFor, People, upload, type Outfit } from './people.ts';
 import { Fireworks } from './fireworks.ts';
 import { PetRenderer } from './pets.ts';
 import type { PetView } from '../life/pets.ts';
@@ -67,6 +67,8 @@ export interface Placed {
   lateral?: number;
   colour?: string;
   alpha?: number;
+  /** Steady 0 … 1 per person or rider: what they look like (People v2). */
+  look?: number;
 }
 
 export interface FolkPlaced extends Placed {
@@ -77,8 +79,6 @@ export interface FolkPlaced extends Placed {
   balloon?: string | null;
   /** Sitting on a bench (not on a towel or a hawker stool). */
   bench?: boolean;
-  /** Steady 0 … 1 per person: what they look like (People v2). */
-  look?: number;
 }
 
 export interface BirdPlaced extends Placed {
@@ -591,8 +591,8 @@ export class SceneLayer implements CustomLayerInterface {
 
   private finish(mesh: THREE.InstancedMesh, count: number): void {
     mesh.count = count;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    upload(mesh.instanceMatrix, count);
+    if (mesh.instanceColor) upload(mesh.instanceColor, count);
   }
 
   /**
@@ -821,7 +821,7 @@ export class SceneLayer implements CustomLayerInterface {
       if (this.people) {
         // Sitting astride, legs forward, a little back from the front of the scooter.
         const k = f.folkScale * 0.85;
-        this.people.add(this.outfit({ look: (i * 0.618) % 1, colour: sc.colour }, true), this.compose(sc, k, { y: 0.62 * f.carScale - 0.5 * k, dx: -0.25 * f.carScale }), 0, 0, Mode.Sit);
+        this.people.add(this.outfit(sc, true), this.compose(sc, k, { y: 0.62 * f.carScale - 0.5 * k, dx: -0.25 * f.carScale }), 0, 0, Mode.Sit);
       } else this.put(m.folk, folkN + i, { ...sc, colour: sc.colour }, f.folkScale * 0.85, { y: 0.35 * f.carScale, sy: 0.85 });
     }
     this.finish(m.scooters, scooterN);

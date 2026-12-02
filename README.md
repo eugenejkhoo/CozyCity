@@ -138,10 +138,19 @@ on this device; `?look=classic` goes back. The usual look stays the default.
 | The menu card | Weather, time of day, drifting and installing. |
 | The bell | Rings when the timer is done. |
 
-Captions show low in the window, like film subtitles. Touch the town (drag,
-turn, tilt or zoom) and you get up: the room fades and the whole view is yours.
-Leave it alone for 40 seconds, tap **Back to my seat**, or press Esc, and you
-sit back down. On a phone the room shrinks to a strip of sill.
+From the seat you look along the street rather than down onto the roofs: the
+camera sits lower and closer, and whoever you're watching is a little below the
+middle of the glass with the street ahead of them above. If a roof is in the
+way, the camera first turns, then looks a little more steeply down, and only
+then moves on to someone else. Rain runs down the glass; snow drifts past it
+and frosts the corners.
+
+Captions show low in the window, like film subtitles, just above whatever is
+tallest on the sill. Touch the town (drag, turn, tilt or zoom) and you get up:
+the room fades and the whole view is yours. Leave it alone for 40 seconds, tap
+**Back to my seat**, or press Esc, and you sit back down. On a phone the room
+shrinks to a strip of sill and a drape down the side, with the map credit on
+the front of the sill.
 
 ## Little things to notice
 
@@ -291,5 +300,14 @@ push notifications. Focus mode hides every control.
 - The model look is being tried out in all five places but was tuned in West
   Village and Chinatown. The window's rooms are drawn in CSS, one style with
   each city's colours, not painted rooms.
+- In the model look, the lower window-seat camera sees further down the street,
+  so it draws more townsfolk than the old one. The sun's shadows are most of
+  its cost (in a software-rendered test browser it runs about as fast as the
+  classic look without them).
+- Chinatown's shophouse rows are close together, so from the window seat its
+  roofs still fill much of the view, and people in the back lanes are often
+  half hidden (in the rain, mostly umbrella). Fading the roof between you and
+  the person you're watching, like lifting the lid off a model, is the likely
+  fix.
 - Next: richer street life up close (pairs chatting, benches, queues,
   cyclists, more dog walkers), and longer, less repetitive music.

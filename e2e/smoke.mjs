@@ -219,7 +219,35 @@ const CASES = [
       await page.waitForTimeout(1500);
       const back = await page.evaluate(() => ({ seated: window.__cozy.room.seated, padding: window.__cozy.map.getPadding().bottom }));
       if (!back.seated || back.padding < 60) fails.push('"Back to my seat" did not sit back down');
-      return { ...look, fails };
+      // The note on the sill is a real button: it opens the places.
+      await page.focus('#info .note-open');
+      await page.keyboard.press('Enter');
+      if ((await heading()) !== 'Places') fails.push('the note on the sill did not open the places');
+      await page.keyboard.press('Escape');
+      // Drifting from the window seat: closer and lower, the person large and a little below the middle of the glass.
+      await page.evaluate(() => window.__cozy.setDrift(true));
+      await page.waitForFunction(() => window.__cozy.follower.person && window.__cozy.follower.auto, null, { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(9000);
+      const eye = await page.evaluate(() => {
+        const { map, world, follower } = window.__cozy;
+        const p = follower.person;
+        if (!p) return null;
+        const at = world.whereIs(p);
+        const c = map.getCenter();
+        const mpp = (40075016 * Math.cos((c.lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
+        const s = Math.min(3, Math.max(1.25, 10 * mpp)) * 1.55;
+        const pane = document.querySelector('#room .pane').getBoundingClientRect();
+        const y = at ? map.project([at.lng, at.lat]).y : 0;
+        return { zoom: +map.getZoom().toFixed(2), pitch: +map.getPitch().toFixed(1), px: Math.round((1.95 * s * Math.sin((map.getPitch() * Math.PI) / 180)) / mpp), low: (y - pane.top) / pane.height };
+      });
+      if (!eye) fails.push('drifting from the window seat watched nobody');
+      else {
+        if (eye.zoom < 19.8) fails.push(`the window seat is too far away (zoom ${eye.zoom})`);
+        if (eye.pitch < 50) fails.push(`the window seat looks straight down (pitch ${eye.pitch})`);
+        if (eye.px < 45) fails.push(`the person watched is small on screen (${eye.px} px)`);
+        if (eye.low < 0.52 || eye.low > 0.75) fails.push(`the person watched isn't a little below the middle of the glass (${eye.low.toFixed(2)})`);
+      }
+      return { ...look, eye, fails };
     },
   },
   {

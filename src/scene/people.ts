@@ -82,30 +82,35 @@ function bake(pieces: Piece[]): THREE.BufferGeometry {
 
 const at = (g: THREE.BufferGeometry, x: number, y: number, z: number) => g.translate(x, y, z);
 
-/** The body every build shares: legs, shoes, torso, arms, hands, head, eyes. */
+/**
+ * The body every build shares: legs, shoes, torso, arms, hands, head, eyes.
+ * Kept low in triangles (about 900 a figure): a busy street draws a hundred
+ * of them twice a frame (once for the shadows), and they are rarely more than
+ * 60 pixels tall, so shoes are plain blocks and the small round parts are coarse.
+ */
 function body(o: { kid?: boolean; raise?: boolean; stoop?: number } = {}): Piece[] {
   const out: Piece[] = [];
   for (const [side, limb] of [[1, Limb.LeftLeg], [-1, Limb.RightLeg]] as const) {
-    out.push(piece(at(new THREE.CapsuleGeometry(0.085, 0.6, 3, 8), 0, 0.44, side * 0.1), Part.Legs, limb));
-    out.push(piece(at(new RoundedBoxGeometry(0.26, 0.09, 0.13, 1, 0.04), 0.04, 0.05, side * 0.1), Part.Fixed, limb, '#3a3238'));
+    out.push(piece(at(new THREE.CapsuleGeometry(0.085, 0.6, 2, 7), 0, 0.44, side * 0.1), Part.Legs, limb));
+    out.push(piece(at(new THREE.BoxGeometry(0.26, 0.09, 0.13), 0.04, 0.05, side * 0.1), Part.Fixed, limb, '#3a3238'));
   }
-  out.push(piece(at(new RoundedBoxGeometry(0.3, 0.62, 0.44, 2, 0.12), 0, 1.12, 0), Part.Top));
+  out.push(piece(at(new RoundedBoxGeometry(0.3, 0.62, 0.44, 1, 0.12), 0, 1.12, 0), Part.Top));
   const arms: [number, Limb][] = [[1, Limb.LeftArm], [-1, o.raise ? Limb.Raised : Limb.RightArm]];
   for (const [side, limb] of arms) {
-    out.push(piece(at(new THREE.CapsuleGeometry(0.06, 0.4, 3, 6), 0, SHOULDER - 0.24, side * 0.27), Part.Top, limb));
-    out.push(piece(at(new THREE.SphereGeometry(0.065, 6, 5), 0, SHOULDER - 0.52, side * 0.27), Part.Skin, limb));
+    out.push(piece(at(new THREE.CapsuleGeometry(0.06, 0.4, 2, 6), 0, SHOULDER - 0.24, side * 0.27), Part.Top, limb));
+    out.push(piece(at(new THREE.SphereGeometry(0.065, 5, 4), 0, SHOULDER - 0.52, side * 0.27), Part.Skin, limb));
   }
-  out.push(piece(at(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 8), 0, 1.47, 0), Part.Skin));
-  out.push(piece(at(new THREE.SphereGeometry(0.2, 14, 10), 0.01, 1.66, 0), Part.Skin));
-  for (const side of [1, -1]) out.push(piece(at(new THREE.SphereGeometry(0.028, 5, 4), 0.19, 1.68, side * 0.075), Part.Fixed, Limb.None, '#2a2230'));
+  out.push(piece(at(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 7, 1, true), 0, 1.47, 0), Part.Skin));
+  out.push(piece(at(new THREE.SphereGeometry(0.2, 12, 9), 0.01, 1.66, 0), Part.Skin));
+  for (const side of [1, -1]) out.push(piece(at(new THREE.SphereGeometry(0.028, 4, 3), 0.19, 1.68, side * 0.075), Part.Fixed, Limb.None, '#2a2230'));
   // Rosy cheeks, as on the old townsfolk.
-  for (const side of [1, -1]) out.push(piece(at(new THREE.SphereGeometry(0.035, 5, 4).scale(0.4, 0.7, 1), 0.185, 1.6, side * 0.12), Part.Fixed, Limb.None, '#f2a3a0'));
+  for (const side of [1, -1]) out.push(piece(at(new THREE.SphereGeometry(0.035, 4, 3).scale(0.4, 0.7, 1), 0.185, 1.6, side * 0.12), Part.Fixed, Limb.None, '#f2a3a0'));
   return out;
 }
 
 const hair = {
   // A cap of hair tipped back, so it frames the face rather than covering the eyes.
-  short: () => [piece(at(new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6).rotateZ(0.6).scale(1.02, 0.95, 1.04), -0.02, 1.69, 0), Part.Hair)],
+  short: () => [piece(at(new THREE.SphereGeometry(0.215, 11, 7, 0, Math.PI * 2, 0, Math.PI * 0.6).rotateZ(0.6).scale(1.02, 0.95, 1.04), -0.02, 1.69, 0), Part.Hair)],
   long: () => [
     ...hair.short(),
     piece(at(new RoundedBoxGeometry(0.12, 0.42, 0.4, 1, 0.06), -0.14, 1.5, 0), Part.Hair),
@@ -257,6 +262,9 @@ const SKIN: Record<ThemeId, string[]> = {
   newyork: ['#f6d9c6', '#eec1a0', '#d39b72', '#a86f4c', '#7d4f33', '#5e3a26'],
   shanghai: ['#f5d9c4', '#eccdb2', '#e2ba98', '#f1d1b6'],
 };
+/** Every place is busy with visitors: some of each crowd comes from the whole range. */
+const WORLD_SKIN = ['#f6d9c6', '#eec1a0', '#d9a47c', '#b97c55', '#8a5737', '#5e3a26'];
+const VISITORS = 0.15;
 const HAIR = {
   dark: ['#1f1a1a', '#2b211d', '#33261f'],
   any: ['#1f1a1a', '#2e2420', '#4a3426', '#6b4a2f', '#a5774a', '#c9a16b', '#8a4a2c'],
@@ -302,12 +310,24 @@ export function outfitFor(seed: number, colour: string, kid: boolean, theme: The
     build,
     top,
     legs: new THREE.Color(pick(LEGS, 2)),
-    skin: new THREE.Color(pick(SKIN[theme], 3)),
+    skin: new THREE.Color(hash(seed * 7.7 + 5) < VISITORS ? pick(WORLD_SKIN, 6) : pick(SKIN[theme], 3)),
     hair: new THREE.Color(pick(hairList, 4)),
   };
 }
 
 /* ---------- the instanced figures ---------- */
+
+/**
+ * Send this frame's first `count` instances to the GPU, and only those: the
+ * buffers are sized for a crowd, and re-sending all of them every frame was
+ * most of the cost of drawing people.
+ */
+export function upload(attr: THREE.BufferAttribute, count: number): void {
+  if (count <= 0) return;
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0, count * attr.itemSize);
+  attr.needsUpdate = true;
+}
 
 /** One instanced mesh per build, with outfit and walk attributes; filled each frame. */
 export class People {
@@ -363,10 +383,10 @@ export class People {
   finish(): void {
     for (const b of BUILDS) {
       const mesh = this.meshes[b];
-      mesh.count = this.counts[b];
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      for (const a of Object.values(this.attrs[b])) a.needsUpdate = true;
+      const n = (mesh.count = this.counts[b]);
+      upload(mesh.instanceMatrix, n);
+      if (mesh.instanceColor) upload(mesh.instanceColor, n);
+      for (const a of Object.values(this.attrs[b])) upload(a, n);
     }
   }
 

@@ -30,7 +30,7 @@ import { nightUniforms } from './scene/buildings.ts';
 import { snowCover } from './scene/models.ts';
 import { buildingUses, windowShare, type Use } from './life/windows.ts';
 import { showArea, toyHeight } from './map.ts';
-import { FOLK_BOOST } from './look.ts';
+import { FOLK_BOOST, MODEL } from './look.ts';
 import { PEOPLE_COLOURS } from './palette.ts';
 import { metresPerPixel, Precipitation } from './render.ts';
 import { SceneLayer, type Glow } from './scene/layer.ts';
@@ -519,11 +519,13 @@ export class World {
   seen(at: { lng: number; lat: number }, bearing: number, view: { back: number; up: number }): boolean {
     const b = (bearing * Math.PI) / 180;
     const [dx, dy] = [-Math.sin(b), -Math.cos(b)];
-    // The line of sight to their head, rising towards the camera; past the tallest roof it's clear.
-    const head = 2.5;
+    // The line of sight to their head (in the model look, to their hips: the figures are larger, and a
+    // head or an umbrella peeking over a roof edge isn't seeing them), rising towards the camera; past the
+    // tallest roof it's clear. Every 2 m: a roof edge can fall between wider steps.
+    const head = MODEL ? 1.5 : 2.5;
     const rise = (view.up - head) / Math.max(1, view.back);
     const until = Math.min(view.back, (TALLEST - head) / Math.max(0.05, rise));
-    for (let s = 3; s <= until; s += 4) {
+    for (let s = 3; s <= until; s += 2) {
       const q = offset(at.lng, at.lat, dx * s, dy * s);
       if (this.footprints.tallest(q.lng, q.lat, this.toyHeights) > head + rise * s) return false;
     }
@@ -649,7 +651,8 @@ export class World {
           const p = locate(this.graph, ag);
           const k = Math.cos((p.from.lat * Math.PI) / 180);
           const heading = Math.atan2(p.to.lat - p.from.lat, (p.to.lng - p.from.lng) * k);
-          return { lng: p.lng, lat: p.lat, heading, lateral: lateral * side, colour: ag.colour, alpha: ag.alpha };
+          // A road agent's phase never changes: it doubles as a steady seed for the rider's look.
+          return { lng: p.lng, lat: p.lat, heading, lateral: lateral * side, colour: ag.colour, alpha: ag.alpha, look: ag.phase / (Math.PI * 2) };
         })
         .filter(seen);
     const cars = road(this.cars, 1.6);

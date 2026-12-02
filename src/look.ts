@@ -9,23 +9,41 @@ import type { ThemeId } from './cities.ts';
 
 export type LookId = 'classic' | 'model';
 
-function readLook(): LookId {
-  if (typeof location === 'undefined') return 'classic';
-  const asked = new URLSearchParams(location.search).get('look');
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The look asked for in the address wins (and is remembered); otherwise the one remembered on this device. */
+export function readLook(search: string, store: Store | null): LookId {
+  const asked = new URLSearchParams(search).get('look');
   try {
     if (asked === 'model' || asked === 'classic') {
-      if (asked === 'model') localStorage.setItem('cozy-look', asked);
-      else localStorage.removeItem('cozy-look');
+      if (asked === 'model') store?.setItem('cozy-look', asked);
+      else store?.removeItem('cozy-look');
       return asked;
     }
-    return localStorage.getItem('cozy-look') === 'model' ? 'model' : 'classic';
+    return store?.getItem('cozy-look') === 'model' ? 'model' : 'classic';
   } catch {
+    // Storage can be blocked (private windows, strict settings): go by the address alone.
     return asked === 'model' ? 'model' : 'classic';
   }
 }
 
-export const LOOK: LookId = readLook();
+function deviceStore(): Store | null {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export const LOOK: LookId = typeof location === 'undefined' ? 'classic' : readLook(location.search, deviceStore());
 export const MODEL = LOOK === 'model';
+
+/**
+ * A building's height on the model: built floor by floor (3 m), so a row of
+ * shophouses or townhouses a little apart in height lines up as one row.
+ * Only kiosk-sized footprints (under 60 m²) stay lower than 9 m.
+ */
+export const modelHeight = (h: number, footprint = Infinity) => Math.round(Math.max(footprint < 60 ? 6 : 9, Math.min(h, 90) * 0.8) / 3) * 3;
 
 /** Townsfolk are drawn larger than true scale, as real model figures are. */
 export const FOLK_BOOST = MODEL ? 1.55 : 1;

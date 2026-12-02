@@ -13,7 +13,7 @@ import type { GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Area } from './cities.ts';
 import type { Theme } from './culture/themes.ts';
-import { MODEL, MODEL_GROUND } from './look.ts';
+import { MODEL, MODEL_GROUND, modelHeight } from './look.ts';
 import { colourAt, mix, type Role } from './palette.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -61,12 +61,7 @@ const HIDDEN = /^(boundary|highway-shield|road_shield|landcover_(ice|glacier)|bu
  * footprints (under 150 m²), so little houses stay little and the skyline varies.
  */
 export const toyHeight = (h: number, footprint = Infinity) => {
-  if (MODEL) {
-    // The model is built floor by floor, and a row of shophouses or townhouses stays one row:
-    // neighbours a little apart in height line up (only kiosk-sized footprints stay low).
-    const toy = Math.max(footprint < 60 ? 6 : 9, Math.min(h, 90) * 0.8);
-    return Math.round(toy / 3) * 3;
-  }
+  if (MODEL) return modelHeight(h, footprint);
   return Math.max(footprint < 150 ? 7 : 9, Math.min(h, 90) * 0.8);
 };
 
@@ -86,7 +81,8 @@ export function createMap(container: HTMLElement, at: { lng: number; lat: number
     minZoom: MIN_ZOOM,
     maxZoom: 21,
     minPitch: 35,
-    maxPitch: 65,
+    // The model look's window seat looks along the street, nearer eye level.
+    maxPitch: MODEL ? 72 : 65,
     attributionControl: false,
     canvasContextAttributes: { antialias: true },
   });

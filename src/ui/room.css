@@ -7,7 +7,7 @@ body.room {
   /* Where the glass is: wall above and to the sides, the sill below. */
   --top: 5.5vh;
   --side: 4.5vw;
-  --sill: clamp(124px, 18vh, 172px);
+  --sill: clamp(92px, 12.5vh, 118px);
   --ledge: 46px;
   --edge-w: 14px;
   /* How big the things on the sill are drawn, and the height just above them (captions and cards go there). */
@@ -116,9 +116,9 @@ body.room:not(.seated) #room * { pointer-events: none !important; }
   border-radius: 3px;
   box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.14), inset 0 12px 26px rgba(0, 0, 0, 0.22), 0 0 0 3px rgba(0, 0, 0, 0.12);
 }
-/* A transom bar near the top and one upright, off to the side (people walk in the middle). */
+/* A transom bar near the top and one upright, well off to the side (people walk in the middle). */
 #room .frame::before { content: ''; position: absolute; left: 0; right: 0; top: 20%; height: 10px; background: var(--frame-c); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.12); }
-#room .frame::after { content: ''; position: absolute; top: 0; bottom: 0; left: 70%; width: 10px; background: var(--frame-c); box-shadow: 3px 0 0 rgba(0, 0, 0, 0.12); }
+#room .frame::after { content: ''; position: absolute; top: 0; bottom: 0; left: 80%; width: 10px; background: var(--frame-c); box-shadow: 3px 0 0 rgba(0, 0, 0, 0.12); }
 #room .rod { position: absolute; top: calc(var(--top) - 24px); left: calc(var(--side) - 36px); right: calc(var(--side) - 36px); height: 9px; border-radius: 5px; background: #3a2a20; }
 
 #room .curtain {
@@ -135,6 +135,7 @@ body.room:not(.seated) #room * { pointer-events: none !important; }
   filter: drop-shadow(6px 0 12px rgba(0, 0, 0, 0.28));
   transition: width 0.9s ease-in-out;
 }
+/* On wider screens the drawing's own proportions decide its length: it hangs about two thirds of the way down. */
 #room .curtain svg { display: block; width: 100%; height: 100%; }
 body.focus #room .curtain { width: 21vw; }
 
@@ -250,6 +251,43 @@ body.focus #room .things > :not(.mug) { opacity: 0; pointer-events: none; }
   100% { transform: translateY(55vh); opacity: 0; }
 }
 
+/* Snow: flakes drifting past, frost creeping in from the corners, a little drift along the bottom. */
+#room .snow { position: absolute; inset: 0; opacity: var(--snow, 0); transition: opacity 3s; }
+#room .snow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 30% 42% at 0 100%, rgba(255, 255, 255, 0.5), transparent 70%),
+    radial-gradient(ellipse 26% 36% at 100% 100%, rgba(255, 255, 255, 0.45), transparent 70%),
+    radial-gradient(ellipse 22% 26% at 0 0, rgba(255, 255, 255, 0.3), transparent 70%),
+    radial-gradient(ellipse 20% 24% at 100% 0, rgba(255, 255, 255, 0.26), transparent 70%);
+}
+#room .snow::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 12px;
+  background: radial-gradient(circle at 50% 100%, rgba(255, 255, 255, 0.95) 60%, transparent 63%) 0 0 / 28px 12px repeat-x;
+  filter: drop-shadow(0 -1px 1px rgba(120, 130, 160, 0.25));
+}
+#room .snow i {
+  position: absolute;
+  top: -12px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.7);
+  animation: flake linear infinite;
+}
+@keyframes flake {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10%, 88% { opacity: 1; }
+  50% { transform: translate(var(--sway), 40vh); }
+  100% { transform: translate(0, 80vh); opacity: 0; }
+}
+
 /* The place card is a note on the sill. */
 body.room #info {
   position: relative;
@@ -273,6 +311,20 @@ body.room #info {
   color: var(--ink);
 }
 body.room #info:hover { transform: rotate(-1.5deg) translateY(-2px); }
+/* The whole note is one button, under the text (Stop watching stays on top of it). */
+body.room #info .note-open {
+  display: block;
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+body.room #info .note-open:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+body.room #info > :not(.note-open) { position: relative; pointer-events: none; }
+body.room #info > button:not(.note-open) { pointer-events: auto; z-index: 1; }
 body.room #timer-ring { display: none !important; }
 body.room #dock { display: none; }
 body.room #vignette { background: radial-gradient(ellipse at center, transparent 60%, rgba(60, 40, 30, 0.14) 100%); }
@@ -328,11 +380,13 @@ body.seated .maplibregl-ctrl-bottom-right { top: calc(var(--top) + var(--edge-w)
 }
 /* Phones: no walls, just a strip of sill along the bottom. */
 @media (max-width: 640px) {
-  body.room { --top: 0px; --side: 0px; --sill: 112px; --ledge: 26px; --edge-w: 8px; --k: 0.56; }
+  body.room { --top: 0px; --side: 0px; --sill: calc(62px + env(safe-area-inset-bottom, 0px)); --ledge: 26px; --edge-w: 8px; --k: 0.56; }
   #room .frame::before, #room .frame::after, #room .rod, #room .plant, #room .bell { display: none; }
-  /* A short café curtain tied up in the corner. */
-  #room .curtain { top: 0; left: -14px; bottom: 58%; width: 13vw; }
-  body.focus #room .curtain { width: 19vw; }
+  /* A narrow drape down the side, to the sill (a button won't stretch between top and bottom: its height is set). */
+  #room .curtain { top: 0; left: -10px; width: 9vw; height: calc(100% - var(--sill) + var(--ledge) * 0.4); }
+  body.focus #room .curtain { width: 15vw; }
+  /* The map credit sits on the front of the sill, clear of the town. */
+  body.seated .maplibregl-ctrl-bottom-right { top: auto; right: 6px; bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
   #room .things { left: 8px; right: 8px; gap: 6px; }
   body.room #info { padding: 6px 10px 8px; max-width: 38vw; }
   body.room #info b { font-size: 15px; }

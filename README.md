@@ -4,8 +4,9 @@ A little window onto a real neighbourhood to keep you company while you work.
 Tiny townsfolk go about their day on the real streets, filling the places
 that are busy right now; the light follows the real sun, the weather the real
 sky, festivals and seasons the real calendar; and soft generated music and
-town sounds follow whatever you're looking at. Tap anyone to follow them for a
-while, or just let it hum along beside you.
+town sounds follow whatever you're looking at. On its own, the camera drifts
+from one person to the next, close up, like watching a model town through a
+lens. Tap anyone to follow them yourself, or just let it hum along beside you.
 
 Everyone you see is simulated. Nothing is tracked or recorded.
 
@@ -19,7 +20,9 @@ visited keeps working offline.
 
 Each one is a bounded diorama about 1.3 km across: you can zoom, tilt and look
 around, but not wander off, and the world beyond its edge fades into a soft
-tabletop.
+tabletop. The view stays close and tilted (you can't zoom out to the whole
+neighbourhood at once), and its far and near edges go soft, the way a close-up
+photo of a model does.
 
 One neighbourhood per city, each chosen for low-rise streets full of life:
 
@@ -61,8 +64,8 @@ npm test
 ```
 
 Visual smoke checks (each city by day or night, following someone, the cats
-and dogs, a busker, the focus timer, New Year's fireworks, snow, and, against a
-built site, an offline reload), with
+and dogs, a busker, the focus timer, the drift camera, New Year's fireworks,
+snow, and, against a built site, an offline reload), with
 screenshots in `e2e/out/`. Start `npm run dev` first, or pass a built site's
 address:
 
@@ -81,16 +84,16 @@ workflow sets the base path from the repository's name).
 
 | Control | What it does |
 |---|---|
-| Drag, scroll, right-drag | Look around, zoom, tilt and turn |
-| Click or tap someone | Follow them: the camera keeps them in view and a caption says what they're up to ("Heading to Maxwell Food Centre", "Having lunch at…"). Stop, Esc or dragging the map lets them go. |
+| Drag, scroll, right-drag | Look around, zoom, tilt and turn. While drifting, the drift camera waits half a minute after you take over, then carries on from where you are. |
+| Click or tap someone | Follow them: the camera keeps them in view (swinging round if a building gets in the way) and a caption says what they're up to ("Heading to Maxwell Food Centre", "Having lunch at…"). Stop, Esc or dragging the map lets them go. |
 | Click or tap a cat or dog | Meet them: their name, whose they are, and what they're like |
 | **Places** | Pick a city and neighbourhood |
 | **Weather** | Live (from the real sky) or choose clear, rain or snow |
 | **Time** | Live (the local time there), quick picks, or a slider for any time of day; pick a day of the week; **Watch a day** plays 24 hours in a minute; **Notes** on or off (little notes on what's happening: the lunch rush, bars filling up, rain starting, a festival, a busker, fireworks soon) |
 | **Install** | Shown when your browser can install it as an app |
 | **Sound** | Turn sound on or off and mix rain, city, people, nature and lo-fi |
-| **Timer** | A plain focus timer (25, 50 or 90 minutes): a small ring by the clock fills as it runs, and a soft chime when it's done. It can hide the controls while it runs. No streaks, no totals. |
-| **Drift** | The camera slowly turns, like a diorama on a turntable |
+| **Timer** | A plain focus timer (25, 50 or 90 minutes): a small ring by the clock fills as it runs. When it's done, a soft chime (even if you came in quietly), a warm glow at the edges of the screen, and a note; if it hid the controls, they come back. No streaks, no totals. |
+| **Drift** | On unless you turn it off. The camera picks someone out on the street (preferring people out walking, in pairs, with a dog or a balloon, and out in the open where it can see them), follows them close up for a minute or so, then glides over to someone else nearby. With nobody about, the view slowly turns. The caption's **Stop drifting** (or Esc) turns it off. |
 | **Focus** (or press F) | Hide every control. Move the mouse to get them back; Esc also works. |
 
 The address bar is always a link to what you're looking at, for example
@@ -192,7 +195,10 @@ push notifications. Focus mode hides every control.
   dogs napping and wandering (`pets.ts`), rare moments (`moments.ts`), snow
   cover (`snow.ts`), and where fireworks go up and crowds watch (`viewing.ts`).
 - `src/main.ts`: the page: panels, time and weather, focus mode and the loop;
-  `src/ui/` holds following someone, the focus timer and the notes.
+  `src/ui/` holds following someone (`follow.ts`, including the glide and
+  the line-of-sight check over the roofs), the drift camera choosing who to
+  watch (`drift.ts`), the focus timer and its bell (`timer.ts`, `bell.ts`), and
+  the notes.
 - `src/notes.ts`: the little notes on what's happening.
 - `src/map.ts`: OpenFreeMap's light style recoloured into pastels that blend
   day → dusk → night (and white under snow), and the diorama's soft edge.
@@ -238,5 +244,7 @@ push notifications. Focus mode hides every control.
   its type, not necessarily like the actual building there.
 - Fireworks and snow show only when the date (real, or in a link) and the
   weather call for them.
-- Next: a drifting camera that glides between townsfolk on its own, richer
-  street life up close, and longer, less repetitive music.
+- The soft edges (tilt-shift) are a CSS blur over the map, and they switch off
+  on their own on slower devices.
+- Next: richer street life up close (pairs chatting, benches, queues,
+  cyclists, more dog walkers), and longer, less repetitive music.

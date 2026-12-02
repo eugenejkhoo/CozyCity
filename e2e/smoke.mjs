@@ -108,7 +108,8 @@ const CASES = [
       return { crowd: r.crowd, fails: r.crowd < 6 ? [`only ${r.crowd} people at the busker`] : [] };
     },
   },
-  // The focus timer: the controls step aside while it runs, a ring fills, and a note says when it's done.
+  // The focus timer, entered quietly: the controls step aside while it runs and a ring fills; when it's
+  // done, a bell rings (even with the sound off), a warm glow breathes in, the controls come back, and a note says so.
   {
     name: 'focus-timer',
     hash: 'tokyo/asakusa?t=15&d=6&w=clear',
@@ -119,16 +120,50 @@ const CASES = [
       await page.waitForTimeout(1200);
       const running = await page.evaluate(() => ({ ring: !document.getElementById('timer-ring').hidden, focus: document.body.classList.contains('focus') }));
       await page.evaluate(() => window.__cozy.finishTimer());
-      await page.waitForTimeout(500);
-      await page.click('#unfocus');
       await page.waitForTimeout(800);
-      const after = await page.evaluate(() => ({ ring: !document.getElementById('timer-ring').hidden, said: document.getElementById('toast').textContent }));
+      const after = await page.evaluate(() => ({
+        ring: !document.getElementById('timer-ring').hidden,
+        focus: document.body.classList.contains('focus'),
+        glow: document.getElementById('glow').classList.contains('show'),
+        rang: window.__cozy.bell.rang,
+        said: document.getElementById('toast').textContent,
+      }));
       const fails = [];
       if (!running.ring) fails.push('no ring while the timer runs');
       if (!running.focus) fails.push('the controls did not step aside');
       if (after.ring) fails.push('the ring stayed after the timer finished');
+      if (after.focus) fails.push('the controls did not come back when it was done');
+      if (!after.glow) fails.push('no glow when done');
+      if (after.rang !== 1) fails.push(`the bell rang ${after.rang} times`);
       if (!/25 minutes done/.test(after.said)) fails.push(`no note when done ("${after.said}")`);
       return { fails };
+    },
+  },
+  // The drift camera (on unless turned off): it picks someone and follows them close up, then glides to someone else.
+  {
+    name: 'drift',
+    hash: 'new-york/west-village?t=13&d=6&w=clear',
+    drifting: true,
+    min: { people: 100 },
+    async extra(page) {
+      const read = () =>
+        page.evaluate(() => {
+          const { follower, map } = window.__cozy;
+          return { auto: follower.auto, id: follower.person ? window.__cozy.world.crowd.people.indexOf(follower.person) : -1, zoom: map.getZoom(), minZoom: map.getMinZoom(), caption: document.getElementById('follow-text').textContent };
+        });
+      await page.waitForFunction(() => window.__cozy.follower.auto, null, { timeout: 15_000 }).catch(() => {});
+      await page.waitForTimeout(6000);
+      const first = await read();
+      await page.evaluate(() => window.__cozy.driftNext());
+      await page.waitForTimeout(6500);
+      const second = await read();
+      const fails = [];
+      if (!first.auto || first.id < 0) fails.push('the drift camera did not pick anyone');
+      if (!first.caption) fails.push('no caption while drifting');
+      if (first.zoom < 19) fails.push(`not close up (zoom ${first.zoom.toFixed(2)})`);
+      if (first.minZoom < 17.5) fails.push(`can zoom out to ${first.minZoom}`);
+      if (!second.auto || second.id === first.id) fails.push('it did not move on to someone else');
+      return { caption: second.caption, fails };
     },
   },
   // A link to New Year's Eve in Sydney: fireworks, and a crowd out to watch.
@@ -178,13 +213,15 @@ const browser = await chromium.launch({
 
 async function run(c) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
-  await ctx.addInitScript(() => {
+  // A fresh visit, with the camera still (the drift camera moves it) unless the case is about drifting.
+  await ctx.addInitScript((drifting) => {
     try {
       localStorage.clear();
+      localStorage.setItem('cozy-city', JSON.stringify({ drifting }));
     } catch {
       /* fine */
     }
-  });
+  }, !!c.drifting);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));

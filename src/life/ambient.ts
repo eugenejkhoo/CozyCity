@@ -73,6 +73,15 @@ export class Footprints {
   indoors(lng: number, lat: number): boolean {
     return this.which(lng, lat) >= 0;
   }
+
+  /** The tallest of the footprints over a point (they overlap: a tower on its podium), 0 in the open. */
+  tallest(lng: number, lat: number, heights: readonly number[]): number {
+    let h = 0;
+    for (const i of this.cells.get(`${Math.floor(lng / this.cell)}:${Math.floor(lat / this.cell)}`) ?? []) {
+      if (heights[i] > h && pointInRing(lng, lat, this.rings[i])) h = heights[i];
+    }
+    return h;
+  }
 }
 
 

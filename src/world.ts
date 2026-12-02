@@ -43,6 +43,8 @@ const MAX_PEOPLE = 800;
 const PER_WEIGHT = 0.55;
 /** Toy figures are drawn bigger than life, so their pavements sit further from the road's centre. */
 const FOLK_KERB = 2;
+/** The tallest a toy building gets (see toyHeight). */
+const TALLEST = toyHeight(Infinity);
 const TILES = 'https://tiles.openfreemap.org/planet';
 
 /** Glow colour by the kind of place that's busiest in a spot. */
@@ -74,6 +76,22 @@ export interface Env {
   date?: { month: number; day: number };
 }
 
+/** Someone the drift camera could watch next, and what makes them worth watching. */
+export interface Watchable<P = Person> {
+  person: P;
+  /** How far they are from where the camera is now. */
+  metres: number;
+  walking: boolean;
+  /** Heading home (about to go inside). */
+  leaving: boolean;
+  /** With someone (walking side by side and chatting). */
+  together: boolean;
+  /** With a dog, a balloon, or a kid. */
+  extra: boolean;
+  /** Not boxed in by tall buildings: the camera can find a way to see them. */
+  open: boolean;
+}
+
 /** What's on screen, for the sound: 0 … 1 each. */
 export interface ViewMix {
   traffic: number;
@@ -100,6 +118,8 @@ export class World {
   readonly layer = new SceneLayer();
   /** Building footprints (kept for debugging from the console). */
   footprints = new Footprints([]);
+  /** How tall each building stands in the toy town (m), by footprint. */
+  private toyHeights: number[] = [];
   area: Area | null = null;
   theme: Theme = THEMES.singapore;
   festivals: Festival[] = [];
@@ -191,6 +211,7 @@ export class World {
     this.left = drivesOnLeft(area.lng, area.lat);
     this.graph = RoadGraph.build(data.roads);
     this.footprints = new Footprints(data.buildings.map((b) => b.ring));
+    this.toyHeights = data.buildings.map((b) => toyHeight(b.height, ringArea(b.ring)));
     const fp = this.footprints;
     const outdoors = (lng: number, lat: number) => !fp.indoors(lng, lat);
     const wet = (lng: number, lat: number) => data.water.some((w) => inPolygon(lng, lat, w));
@@ -482,6 +503,43 @@ export class World {
   /** The places people go (for captions). */
   get placeList(): readonly Place[] {
     return this.places;
+  }
+
+  /**
+   * Whether a camera looking along `bearing` (degrees from north), `view.back`
+   * metres behind someone and `view.up` metres up, can see them over the roofs
+   * in between.
+   */
+  seen(at: { lng: number; lat: number }, bearing: number, view: { back: number; up: number }): boolean {
+    const b = (bearing * Math.PI) / 180;
+    const [dx, dy] = [-Math.sin(b), -Math.cos(b)];
+    // The line of sight to their head, rising towards the camera; past the tallest roof it's clear.
+    const head = 2.5;
+    const rise = (view.up - head) / Math.max(1, view.back);
+    const until = Math.min(view.back, (TALLEST - head) / Math.max(0.05, rise));
+    for (let s = 3; s <= until; s += 4) {
+      const q = offset(at.lng, at.lat, dx * s, dy * s);
+      if (this.footprints.tallest(q.lng, q.lat, this.toyHeights) > head + rise * s) return false;
+    }
+    return true;
+  }
+
+  /** Everyone within `within` metres the drift camera could watch next (not fading out, not `except` or their company). */
+  peopleNear(lng: number, lat: number, within: number, except: Person | null, view?: { back: number; up: number }): Watchable[] {
+    const out: Watchable[] = [];
+    for (const p of this.crowd?.people ?? []) {
+      if (p === except || p.alpha < 0.8 || p === except?.friend || p === except?.leader || (except && p.leader === except)) continue;
+      const w = this.whereIs(p);
+      if (!w) continue;
+      const d = metres(w, { lng, lat });
+      if (d > within) continue;
+      const doing = this.doing(p);
+      // Out in the open: the camera can see them from behind, from either side, or from in front.
+      const heading = 90 - (w.heading * 180) / Math.PI;
+      const open = !view || [0, 90, -90, 180].some((o) => this.seen(w, heading + o, view));
+      out.push({ person: p, metres: d, walking: w.walking, leaving: doing.leaving, together: doing.together, extra: doing.dog || doing.kid || doing.balloon, open });
+    }
+    return out;
   }
 
   /** Someone nearby who isn't heading home, to follow next. */

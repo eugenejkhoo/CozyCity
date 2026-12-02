@@ -61,6 +61,9 @@ const HIDDEN = /^(boundary|highway-shield|road_shield|landcover_(ice|glacier)|bu
  */
 export const toyHeight = (h: number, footprint = Infinity) => Math.max(footprint < 150 ? 7 : 9, Math.min(h, 90) * 0.8);
 
+/** How far out the camera can go. */
+export const MIN_ZOOM = 17.5;
+
 export function createMap(container: HTMLElement, at: { lng: number; lat: number; zoom: number; pitch: number; bearing: number }) {
   const map = new maplibregl.Map({
     container,
@@ -69,8 +72,12 @@ export function createMap(container: HTMLElement, at: { lng: number; lat: number
     zoom: at.zoom,
     pitch: at.pitch,
     bearing: at.bearing,
-    maxPitch: 70,
+    // Stay close and tilted, like looking into a model town: never far enough out to
+    // see the whole place at once (where it starts to look busy), never flat like a map.
+    minZoom: MIN_ZOOM,
     maxZoom: 21,
+    minPitch: 35,
+    maxPitch: 65,
     attributionControl: false,
     canvasContextAttributes: { antialias: true },
   });

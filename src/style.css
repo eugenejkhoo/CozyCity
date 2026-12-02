@@ -28,6 +28,42 @@ button { font: inherit; color: inherit; }
 #tint { position: absolute; inset: 0; pointer-events: none; background: rgba(120, 140, 190, 0); transition: background 2s; }
 #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(80, 50, 110, 0.18) 100%); }
 
+/*
+ * Tilt-shift: the far and near edges of the view go soft, the way a close-up
+ * photo of a model town does, so it reads as miniature. Two layers make a
+ * gradual fall-off: a light blur over a wide band, a deeper one at the very
+ * edges. Stronger at the top (further away). Fades out as the view flattens.
+ */
+#tilt { position: absolute; inset: 0; pointer-events: none; }
+#tilt div { position: absolute; inset: 0; opacity: var(--tilt, 1); transition: opacity 0.6s; }
+#tilt .soft {
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 12%, transparent 34%, transparent 74%, #000 96%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 12%, transparent 34%, transparent 74%, #000 96%);
+}
+#tilt .deep {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 19%, transparent 88%, #000 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 19%, transparent 88%, #000 100%);
+}
+body.lowfx #tilt { display: none; }
+
+/* The focus timer is done: a warm light breathes in from the edges, three times. */
+#glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(255, 178, 110, 0.32) 72%, rgba(255, 158, 92, 0.62) 100%);
+}
+#glow.show { animation: breathe 2.2s ease-in-out 3; }
+@keyframes breathe {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
 .glass {
   background: var(--glass);
   border: 1px solid var(--edge);
@@ -96,7 +132,7 @@ body.focus #follow { transform: translate(-50%, -8px); }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast { z-index: 30; }
 body.following #toast { top: calc(max(16px, env(safe-area-inset-top, 0px)) + 60px); }
-body.focus #toast { display: none; }
+body.focus #toast:not(.always) { display: none; }
 #map.pickable canvas { cursor: pointer; }
 
 #dock {
@@ -225,7 +261,14 @@ body.night .chip { background: rgba(255, 255, 255, 0.06); }
   #dock { gap: 0; padding-left: 4px; padding-right: 4px; }
   #dock button { font-size: 10px; padding-left: 1px; padding-right: 1px; letter-spacing: -0.01em; }
   .maplibregl-ctrl-bottom-right { bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 160px); }
+  /* Room for the caption: "Stop" is enough. */
+  #follow-stop .wide { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ui, #welcome, #tint, #curtain { transition: none; }
+  #glow.show { animation: settle 4s ease-out 1; }
+}
+@keyframes settle {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
 }

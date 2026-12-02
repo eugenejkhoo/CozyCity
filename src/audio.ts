@@ -92,18 +92,6 @@ export class Soundscape {
     this.apply();
   }
 
-  /** A soft three-note chime (a focus session is done). */
-  chime(): void {
-    if (!this.ac || !this.running) return;
-    const out = this.panned(this.ch.music, 0);
-    const t = this.ac.currentTime + 0.05;
-    [76, 79, 84].forEach((m, i) => {
-      const f = 440 * 2 ** ((m - 69) / 12);
-      this.tone(out, 'sine', f, f, t + i * 0.28, 2.2, 0.09);
-      this.tone(out, 'sine', f * 2, f * 2, t + i * 0.28, 0.8, 0.02);
-    });
-  }
-
   setBusker(level: number): void {
     this.busker = Math.max(0, Math.min(1, level));
   }

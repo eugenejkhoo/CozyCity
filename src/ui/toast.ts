@@ -7,15 +7,19 @@ const GAP_MS = 700;
 const STALE_MS = 60_000;
 
 export class Toasts {
-  private queue: { text: string; at: number }[] = [];
+  private queue: { text: string; at: number; always: boolean }[] = [];
   private busy = false;
   private timer = 0;
 
   constructor(private el: HTMLElement) {}
 
-  show(text: string): void {
+  /** `always`: shown even in focus mode (the timer's "done"). */
+  show(text: string, { always = false } = {}): void {
     if (this.queue.some((t) => t.text === text) || (this.busy && this.el.textContent === text)) return;
-    this.queue.push({ text, at: performance.now() });
+    const note = { text, at: performance.now(), always };
+    // A note that has to get through goes first.
+    if (always) this.queue.unshift(note);
+    else this.queue.push(note);
     if (!this.busy) this.next();
   }
 
@@ -28,6 +32,7 @@ export class Toasts {
     }
     this.busy = true;
     this.el.textContent = next.text;
+    this.el.classList.toggle('always', next.always);
     this.el.classList.add('show');
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {

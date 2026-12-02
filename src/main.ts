@@ -11,6 +11,8 @@ import { metres } from './sim.ts';
 import { darkness, sunAltitude } from './sky.ts';
 import { Follower } from './ui/follow.ts';
 import { setupInstall } from './ui/install.ts';
+import { Bell } from './ui/bell.ts';
+import { Drift } from './ui/drift.ts';
 import { FocusTimer, LENGTHS, ring } from './ui/timer.ts';
 import { Toasts } from './ui/toast.ts';
 import { FALLBACK, fetchWeather, PRESET_WEATHER, type Weather } from './weather.ts';
@@ -40,7 +42,8 @@ interface Saved {
   time: TimeMode;
   day: DayMode;
   weather: WeatherMode;
-  drift: boolean;
+  /** The drift camera: on unless you turn it off. */
+  drifting: boolean;
   /** Little notes about what's happening. */
   notes: boolean;
   /** The "tap someone to follow them" tip has been shown. */
@@ -86,7 +89,9 @@ let { city, area } = findArea(start.city, start.area);
 let timeMode: TimeMode = typeof start.time === 'number' ? start.time : 'live';
 let dayMode: DayMode = typeof start.day === 'number' ? start.day : 'today';
 let weatherMode: WeatherMode = start.weather && (start.weather === 'live' || start.weather in PRESET_WEATHER) ? start.weather : 'live';
-let drift = start.drift ?? false;
+let drifting = start.drifting ?? true;
+/** Past the welcome screen. */
+let entered = false;
 let notesOn = start.notes ?? true;
 let tipped = start.tipped ?? false;
 let timerFocus = start.timerFocus ?? true;
@@ -98,7 +103,7 @@ let loading = true;
 
 function save(): void {
   try {
-    localStorage.setItem('cozy-city', JSON.stringify({ city: city.id, area: area.id, time: timeMode, day: dayMode, weather: weatherMode, drift, notes: notesOn, tipped, timerFocus }));
+    localStorage.setItem('cozy-city', JSON.stringify({ city: city.id, area: area.id, time: timeMode, day: dayMode, weather: weatherMode, drifting, notes: notesOn, tipped, timerFocus }));
   } catch {
     /* private mode: fine, nothing remembered */
   }
@@ -125,18 +130,17 @@ const sound = new Soundscape();
 const toasts = new Toasts($('toast'));
 const say = (text: string) => toasts.show(text);
 const focused = () => document.body.classList.contains('focus');
-const follower = new Follower(map, world, () => shownHour(), say, () => closePanel());
+const follower = new Follower(map, world, () => shownHour(), say, () => closePanel(), () => drifting);
+const drift = new Drift(follower, world, map);
 // Development (or ?debug in the address, for the automated checks): poke at the world from the console.
-const hooks: Record<string, unknown> = { map, world };
+const hooks: Record<string, unknown> = { map, world, follower, drift };
 if (debug) Object.assign(window, { __cozy: hooks });
 
-/** Zoomed out just far enough to see the whole neighbourhood. */
-function minZoomFor(a: Area): number {
-  const fit = Math.min(innerWidth, innerHeight);
-  const mpp = (a.radius * 2.2) / fit;
-  const z = Math.log2((40_075_016.686 * Math.cos((a.lat * Math.PI) / 180)) / (512 * mpp));
-  return Math.max(14.5, Math.min(16.5, z));
-}
+/** The view goes soft at the far and near edges (tilt-shift), more the more it's tilted. */
+const tilt = $('tilt');
+const tiltFollow = () => tilt.style.setProperty('--tilt', String(Math.max(0, Math.min(1, (map.getPitch() - 35) / 15))));
+map.on('pitch', tiltFollow);
+tiltFollow();
 
 /** Keep the camera over the neighbourhood: it can look around, not wander off. */
 let clamping = true;
@@ -176,9 +180,7 @@ async function enterArea(c: City, a: Area, fade = true): Promise<void> {
   renderInfo();
   curtain(true, `Setting up ${a.name}…`);
   if (fade) await new Promise((r) => setTimeout(r, 450));
-  map.setMinZoom(null);
   map.jumpTo({ center: [a.lng, a.lat], zoom: a.zoom, pitch: a.pitch, bearing: a.bearing });
-  map.setMinZoom(minZoomFor(a));
   live = { ...live, utcOffset: solarOffset(a.lng) };
   void refreshWeather(true);
   try {
@@ -191,6 +193,7 @@ async function enterArea(c: City, a: Area, fade = true): Promise<void> {
     return;
   }
   loading = false;
+  loadedAt = performance.now();
   renderInfo();
 }
 
@@ -294,7 +297,10 @@ let lastSlow = 0;
 let lastInput = performance.now();
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, () => (lastInput = performance.now()), { passive: true });
 // Adaptive quality: if frames are slow while someone's watching, render fewer pixels.
-const perf = { frames: 0, since: performance.now(), lowered: false };
+const perf = { frames: 0, since: performance.now(), lowered: false, lowfx: false };
+/** When the current neighbourhood finished setting up. */
+let loadedAt = Infinity;
+const settled = (now: number) => entered && !loading && now - loadedAt > 6000;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -303,7 +309,7 @@ function frame(now: number): void {
     return;
   }
   // Background company: half the frame rate when unfocused or left alone for a while.
-  const idle = now - lastInput > 12_000 && !lapse && !drift;
+  const idle = now - lastInput > 12_000 && !lapse && !drifting;
   if ((!document.hasFocus() || idle) && now - last < 1000 / 30) return;
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -321,7 +327,8 @@ function frame(now: number): void {
 
   const w = currentWeather();
   const precipitation = w.mood === 'snow' ? 'snow' : ['rain', 'drizzle', 'storm'].includes(w.mood) ? 'rain' : 'none';
-  if (drift && !follower.person && !map.isMoving()) map.setBearing(map.getBearing() + dt * 1.2);
+  // The drift camera picks who to watch; with nobody about, the view slowly turns instead.
+  if (drifting && entered && !loading && !drift.frame(now) && !follower.person && !map.isMoving()) map.setBearing(map.getBearing() + dt * 1.2);
   world.frame(dt, { dark: Math.max(0, dark), precipitation, intensity: w.intensity, moment: moment(), pace: lapse ? LAPSE_PACE : 1, date: shownDate() });
   // Booms, a moment after each burst (sound is slower than light), panned to where it is on screen.
   for (const b of world.takeBangs()) {
@@ -336,9 +343,16 @@ function frame(now: number): void {
   perf.frames++;
   if (now - perf.since > 4000) {
     const fps = (perf.frames * 1000) / (now - perf.since);
-    if (!idle && document.hasFocus() && fps < 28 && !perf.lowered && devicePixelRatio > 1) {
-      perf.lowered = true;
-      map.setPixelRatio(1);
+    // Only once the neighbourhood has settled (setting one up is always slow).
+    if (!idle && settled(now) && document.hasFocus() && fps < 28) {
+      // First the soft edges go, then the extra pixels.
+      if (!perf.lowfx) {
+        perf.lowfx = true;
+        document.body.classList.add('lowfx');
+      } else if (!perf.lowered && devicePixelRatio > 1) {
+        perf.lowered = true;
+        map.setPixelRatio(1);
+      }
     }
     perf.frames = 0;
     perf.since = now;
@@ -368,6 +382,9 @@ function enter(withSound: boolean): void {
   $('welcome').classList.add('gone');
   setTimeout(() => $('welcome').remove(), 700);
   if (withSound) void sound.start();
+  // A timer carried on from last time: this click lets its bell ring.
+  if (timer.running) bell.prime();
+  entered = true;
   $<HTMLButtonElement>('dock').querySelector('button')?.focus();
 }
 $('enter-sound').addEventListener('click', () => enter(true));
@@ -413,7 +430,7 @@ function renderPanel(name: string): void {
       ${r ? `<p class="timer-left">${timer.minutesLeft} minute${timer.minutesLeft === 1 ? '' : 's'} left</p>` : ''}
       <div class="chips">${LENGTHS.map((m) => chip(`${m} min`, r?.minutes === m, `data-timer="${m}"`)).join('')}${r ? chip('Stop', false, 'data-timer="stop"') : ''}</div>
       <div class="chips" style="margin-top:12px">${chip('Hide the controls while it runs', timerFocus, 'data-timer-focus="toggle"')}</div>
-      <p class="note">A soft chime when it's done. That's all: no streaks, no totals.</p>`;
+      <p class="note">A soft chime and a warm glow when it's done, even with the sound off. That's all: no streaks, no totals.</p>`;
   }
 }
 
@@ -473,10 +490,17 @@ pop.addEventListener('click', async (e) => {
     if (sound.running) await sound.pause();
     else await sound.start();
   } else if (d.timer) {
-    if (d.timer === 'stop') timer.stop();
-    else {
+    if (d.timer === 'stop') {
+      timer.stop();
+      bell.release();
+    } else {
+      // This click is what lets the bell ring later, even with the sound off.
+      bell.prime();
       timer.start(Number(d.timer));
-      if (timerFocus) setFocus(true);
+      if (timerFocus) {
+        setFocus(true);
+        focusFromTimer = true;
+      }
     }
     tickTimer();
   } else if (d.timerFocus) {
@@ -510,12 +534,19 @@ $('lapse-stop').addEventListener('click', () => {
 });
 
 const driftBtn = $('drift');
-driftBtn.setAttribute('aria-pressed', String(drift));
-driftBtn.addEventListener('click', () => {
-  drift = !drift;
-  driftBtn.setAttribute('aria-pressed', String(drift));
+function setDrift(on: boolean): void {
+  drifting = on;
+  drift.set(on);
+  driftBtn.setAttribute('aria-pressed', String(on));
+  // While drifting, the caption's button stops the drifting (otherwise it would just pick someone else).
+  $('follow-stop').innerHTML = on ? 'Stop<span class="wide"> drifting</span>' : 'Stop';
+  $('follow-stop').setAttribute('aria-label', on ? 'Stop drifting' : 'Stop following');
   save();
-});
+}
+setDrift(drifting);
+driftBtn.addEventListener('click', () => setDrift(!drifting));
+hooks.setDrift = setDrift;
+hooks.driftNext = () => drift.next();
 
 addEventListener('hashchange', () => {
   const h = fromHash();
@@ -537,10 +568,13 @@ const unfocus = $('unfocus');
 let hideTimer = 0;
 /** A note that came up during focus mode, said when you come back. */
 let heldNote: string | null = null;
+/** Focus mode was turned on by the timer (so the timer turns it off when it's done). */
+let focusFromTimer = false;
 function setFocus(on: boolean): void {
   document.body.classList.toggle('focus', on);
   closePanel();
   unfocus.hidden = !on;
+  if (!on) focusFromTimer = false;
   if (!on && heldNote) {
     say(heldNote);
     heldNote = null;
@@ -558,22 +592,29 @@ addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).matches('input, textarea')) return;
   if (e.key === 'f' || e.key === 'F') setFocus(!focused());
   if (e.key === 'Escape') {
-    if (follower.person) follower.follow(null);
+    // One step back at a time: out of focus mode, close a panel, then stop following (and drifting).
+    if (focused()) setFocus(false);
     else if (!pop.hidden) closePanel();
-    else setFocus(false);
+    else if (follower.person) stopFollowing();
   }
 });
 
-addEventListener('resize', () => map.setMinZoom(minZoomFor(area)));
 renderInfo();
 
 /* ---------- the focus timer ---------- */
 
+const bell = new Bell();
+const glowEl = $('glow');
+glowEl.addEventListener('animationend', () => glowEl.classList.remove('show'));
 const timer = new FocusTimer((minutes) => {
-  sound.chime();
-  const note = `${minutes} minutes done. Nicely focused.`;
-  if (focused()) heldNote = note;
-  else say(note);
+  // Done: a soft bell (even with the sound off), a warm glow at the edges, the controls back.
+  bell.ring();
+  glowEl.classList.remove('show');
+  void glowEl.offsetWidth;
+  glowEl.classList.add('show');
+  if (focusFromTimer && focused()) setFocus(false);
+  focusFromTimer = false;
+  toasts.show(`${minutes} minutes done. Nicely focused.`, { always: true });
   if (openPanel === 'timer') renderPanel('timer');
 });
 const timerRing = $('timer-ring');
@@ -593,7 +634,11 @@ function tickTimer(): void {
 setInterval(tickTimer, 1000);
 tickTimer();
 timerRing.addEventListener('click', () => toggle('timer', $('dock').querySelector('[data-panel="timer"]')!));
-hooks.finishTimer = () => timer.finishNow();
+hooks.finishTimer = () => {
+  timer.finishNow();
+  tickTimer();
+};
+hooks.bell = bell;
 
 /* ---------- following someone, and saying hello to the cats and dogs ---------- */
 
@@ -611,8 +656,19 @@ map.on('click', (e) => {
   const p = world.pickPerson(e.point.x, e.point.y);
   if (p) follower.follow(p);
 });
-map.on('dragstart', () => follower.follow(null));
-$('follow-stop').addEventListener('click', () => follower.follow(null));
+// Taking the camera (drag, turn, tilt) lets go of whoever you're watching; the drift camera waits a while.
+const takeCamera = () => {
+  follower.follow(null);
+  drift.pause(performance.now());
+};
+map.on('dragstart', takeCamera);
+map.on('rotatestart', (e) => e.originalEvent && takeCamera());
+map.on('pitchstart', (e) => e.originalEvent && takeCamera());
+function stopFollowing(): void {
+  if (drifting) setDrift(false);
+  follower.follow(null);
+}
+$('follow-stop').addEventListener('click', stopFollowing);
 // A pointing hand over people and animals you can tap.
 let hoverAt = 0;
 map.on('mousemove', (e) => {
